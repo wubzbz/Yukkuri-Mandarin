@@ -19,7 +19,7 @@
 - `pinyin_convert` 的 `error="keep"` 对没有声调数字的 token 也保留原文。
 - `PinyinEntry` 字段改为 `(yinjie, onset, rhyme, short)`；`PinyinRepository`
   的查询/删除接口相应简化（`get` / `get_many` / `delete` 只接收音节）。
-- `fill_csv` / `fill_xlsx` 导出的表头改为 `拼音,声,韵,短读`。
+- `fill_csv` / `fill_xlsx` 导出的表头改为 `音节,声,韵,短读`。
 - 内置数据库新增常用轻声短读数据，重建为 schema v3，随包分发。
 
 ## 2.0.0

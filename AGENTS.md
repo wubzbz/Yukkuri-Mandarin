@@ -93,7 +93,7 @@ Yukkuri-Mandarin/
 │   │   ├── schema.py         # schema v3（yinjie / onset / rhyme / short），拒绝旧版
 │   │   ├── repository.py     # PinyinRepository：增删查改、批量、分块
 │   │   ├── models.py         # PinyinEntry(yinjie, onset, rhyme, short)
-│   │   ├── transfer.py       # CSV / XLSX 读写（拼音,声,韵,短读）
+│   │   ├── transfer.py       # CSV / XLSX 读写（音节,声,韵,短读）
 │   │   ├── report.py         # 对齐表格输出
 │   │   └── errors.py         # YukkuriDBError 及子类
 │   ├── phonology/            # 纯语音学规则（不碰数据库）
