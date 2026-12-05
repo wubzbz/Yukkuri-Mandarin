@@ -7,7 +7,7 @@ from yukkurimandarin.db import (
 )
 from yukkurimandarin.tools import build_db
 
-EXPECTED_ROWS = 74700
+EXPECTED_ROWS = 415
 
 
 def test_build_database(tmp_path):
@@ -15,7 +15,12 @@ def test_build_database(tmp_path):
     assert build_db.build_database(path) == EXPECTED_ROWS
     with PinyinRepository.open(path, readonly=True) as repo:
         assert repo.count() == EXPECTED_ROWS
-        assert repo.get("ni", "131") is not None
+        entry = repo.get("ni")
+        assert entry is not None
+        assert (entry.onset, entry.rhyme) == ("に", "い")
+        zi = repo.get("zi")
+        assert zi is not None
+        assert zi.short == "ず"
 
 
 def test_build_existing_fails(tmp_path):

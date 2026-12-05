@@ -1,65 +1,228 @@
+"""默认音节表与音声记号合成。"""
+
+from __future__ import annotations
+
 import pytest
 
-from yukkurimandarin.tablegen import render as t
-from yukkurimandarin.tablegen.table import valid_tones
+from yukkurimandarin.mora import Level, Mora, split_morae
+from yukkurimandarin.phonology.notation import build_moras, render_run
+from yukkurimandarin.tablegen.readings import READINGS, SHORT
+
+_SMALL = frozenset("ゃゅょぁぃぅぇぉゎ")
+
+def syllables() -> tuple[str, ...]:
+    """返回全部合法音节（不含声调），顺序稳定。"""
+    return tuple(READINGS)
+
+def _moras(yinjie: str, tone: int, previous: int) -> tuple[Mora, ...]:
+    """按 pipeline 的规则展开一个音节（含短轻声）。"""
+    if tone == 5:
+        short = SHORT.get(yinjie)
+        if short is not None:
+            return build_moras("", short, tone, previous_tone=previous)
+    onset, rhyme = READINGS[yinjie]
+    return build_moras(onset, rhyme, tone, previous_tone=previous)
 
 
-def test_syllables():
-    syllables = t.syllables()
-    assert len(syllables) == 415
-    assert syllables[0] == "a"
-    assert syllables[-1] == "zuo"
-    assert len(set(syllables)) == len(syllables)
+def render_word(word: tuple[tuple[str, int], ...]) -> str:
+    """按词渲染；previous_tone 取前一项的声调。"""
+    groups = []
+    previous = 0
+    for yinjie, tone in word:
+        groups.append(_moras(yinjie, tone, previous))
+        previous = tone
+    return render_run(groups)
 
 
-def test_invalid_yinjie_type():
-    with pytest.raises(ValueError, match="参数类型错误！必须是字符串。"):
-        t.render_hiragana(1, "010")  # type: ignore[arg-type]
+def test_syllable_table_is_complete() -> None:
+    assert len(syllables()) == 415
+    assert syllables()[0] == "a"
+    assert syllables()[-1] == "zuo"
+    assert len(set(syllables())) == 415
 
 
-@pytest.mark.parametrize("yinjie", ["", "wubzbz"])
-def test_nonexistent_yinjie(yinjie):
-    assert t.render_hiragana(yinjie, "010") == ""
+@pytest.mark.parametrize("yinjie", syllables())
+def test_every_syllable_has_onset_and_rhyme(yinjie: str) -> None:
+    onset, rhyme = READINGS[yinjie]
+    assert onset
+    assert rhyme
+    assert split_morae(onset)
+    assert split_morae(rhyme)
 
 
-@pytest.mark.parametrize("tone", ["", "0", "1234"])
-def test_invalid_tone_length(tone):
-    with pytest.raises(ValueError, match=f"声调必须是3位数字组成的字符串: {tone}."):
-        t.render_hiragana("a", tone)
+def test_split_morae_keeps_youon() -> None:
+    assert split_morae("びゃお") == ("びゃ", "お")
+    assert split_morae("じいん") == ("じ", "い", "ん")
+    assert split_morae("ばあん") == ("ば", "あ", "ん")
+    assert split_morae("しぇ") == ("しぇ",)
+    assert split_morae("でぃ") == ("でぃ",)
 
 
-@pytest.mark.parametrize("tone", ["abc", "103", "126"])
-def test_invalid_tone_format(tone):
-    with pytest.raises(ValueError, match=f"声调格式错误: {tone}."):
-        t.render_hiragana("a", tone)
+def test_short_forms_are_single_mora() -> None:
+    assert SHORT
+    for yinjie, mora in SHORT.items():
+        assert yinjie in READINGS
+        assert len(split_morae(mora)) == 1
 
 
-def test_invalid_tone_checked_before_early_returns():
-    with pytest.raises(ValueError):
-        t.render_hiragana("a", "abc", without_accent=True)
-    with pytest.raises(ValueError):
-        t.render_hiragana("unknown", "abc")
-
-
-@pytest.mark.parametrize("tone", valid_tones())
-def test_without_accent(tone):
-    hiragana = t.render_hiragana("a", tone, without_accent=True)
-    assert hiragana == "ああ"
-    assert "'" not in hiragana
-    assert "/" not in hiragana
-
-
-@pytest.mark.parametrize("yinjie, tone, expected", [
-    ("a", "151", "ああ"),
-    ("a", "051", "/っああ"),
-    ("a", "121", "/ああ"),
-    ("a", "141", "あ/あ"),
-    ("ni", "131", "'に/い"),
-    ("ni", "133", "'にい"),
-    ("ni", "430", "にい"),
-    ("ni", "431", "に/い"),
-    ("ni", "142", "に'い"),
-    ("ni", "144", "に/い"),
+@pytest.mark.parametrize(("yinjie", "tone", "expected"), [
+    ("liang", 2, ["L", "L", "H"]),
+    ("liang", 4, ["H", "H", "L"]),
+    ("jing", 1, ["H", "H", "H"]),
+    ("jing", 4, ["H", "L", "L"]),
+    ("dang", 3, ["L", "L", "L"]),
 ])
-def test_known_renderings(yinjie, tone, expected):
-    assert t.render_hiragana(yinjie, tone) == expected
+def test_build_moras_uses_onset_and_rhyme(yinjie, tone, expected) -> None:
+    onset, rhyme = READINGS[yinjie]
+    assert [m.level for m in build_moras(onset, rhyme, tone)] == expected
+
+
+def test_build_moras_neutral_uses_previous_tone() -> None:
+    onset, rhyme = READINGS["zi"]
+    assert [m.level for m in build_moras(onset, rhyme, 5, previous_tone=3)] == [
+        "H",
+        "H",
+    ]
+    assert [m.level for m in build_moras(onset, rhyme, 5, previous_tone=1)] == [
+        "L",
+        "L",
+    ]
+
+
+def test_build_moras_empty() -> None:
+    assert build_moras("", "", 1) == ()
+
+
+@pytest.mark.parametrize(("label", "word", "expected"), [
+    ("桌子", (("zhuo", 1), ("zi", 5)), "/っずを'ず"),
+    ("椅子", (("yi", 3), ("zi", 5)), "'い/いず"),
+    ("石头", (("shi", 2), ("tou", 5)), "すい'と"),
+    ("北京", (("bei", 3), ("jing", 1)), "'べ/いじいん"),
+    ("你好", (("ni", 2), ("hao", 3)), "にい'は/お"),
+    ("好人", (("hao", 3), ("ren", 2)), "'は/お/れん"),
+    ("养鱼", (("yang", 3), ("yu", 2)), "'や/あ/ん/ゆう"),
+    ("差不多", (("cha", 4), ("bu", 5), ("duo", 1)), "つ'あ/ぶでを"),
+    ("爸爸", (("ba", 4), ("ba", 5)), "ば'あ/ば"),
+    ("大家", (("da", 4), ("jia", 1)), "だ'/あじゃあ"),
+    ("良", (("liang", 2),), "'り/あん"),
+    ("亮", (("liang", 4),), "/っりあ'ん"),
+])
+def test_render_examples(label, word, expected) -> None:
+    assert render_word(word) == expected, label
+
+
+def test_tsu_only_at_sentence_start() -> None:
+    for yinjie in syllables():
+        onset, rhyme = READINGS[yinjie]
+        for tone in (1, 2, 3, 4, 5):
+            for previous in (0, 1, 2, 3, 4, 5):
+                groups = [build_moras(onset, rhyme, tone, previous_tone=previous)]
+                out = render_run(groups)
+                assert out
+                if "っ" in out:
+                    assert out.startswith("/っ"), (yinjie, tone, previous, out)
+
+
+def test_without_accent_skips_marks() -> None:
+    groups = [_moras("zhuo", 1, 0), _moras("zi", 5, 1)]
+    assert render_run(groups, without_accent=True) == "ずをず"
+    assert render_run(groups) == "/っずを'ず"
+
+
+def test_final_low_run_uses_slash_and_final_fall_uses_apostrophe() -> None:
+    # 句末的连续低音靠 / 压低，不是「高 → 低」
+    assert render_word((("tui", 1), ("guang", 3))) == "/ってうい'ぐ/あ/ん"
+    # 句末真正的下降才用 '
+    assert render_word((("shang", 4), ("ke", 4))) == "さ'あ/んけ'え"
+    assert render_word((("liang", 4),)) == "/っりあ'ん"
+
+
+def test_low_runs_are_padded_everywhere() -> None:
+    assert render_word((("shi", 4), ("hao", 3), ("ren", 2))) == "す'い/は/お/れん"
+    assert render_word((("wo", 3), ("shi", 4), ("hao", 3), ("ren", 2))) == (
+        "'う/おす'い/は/お/れん"
+    )
+
+
+def test_empty_run() -> None:
+    assert render_run([]) == ""
+    assert render_run([()]) == ""
+
+
+# --- 记号 → 音高 的往返校验 -------------------------------------------------
+
+
+def _tokens(rendered: str) -> list[tuple[set[str], str]]:
+    """把记号串拆成 (前置记号, 假名) 序列；记号一律后附到下一拍。"""
+    tokens: list[tuple[set[str], str]] = []
+    marks: set[str] = set()
+    for char in rendered:
+        if char in "'/":
+            marks.add(char)
+        elif char in _SMALL and tokens and not marks:
+            pre, kana = tokens[-1]
+            tokens[-1] = (pre, kana + char)
+        else:
+            tokens.append((marks, char))
+            marks = set()
+    return tokens
+
+
+def _simulate(rendered: str) -> list[Level]:
+    """按记号语义复算每个可听拍的音高（っ 不计）。"""
+    out: list[Level] = []
+    phrase_pos = 0
+    fallen = False
+    for marks, kana in _tokens(rendered):
+        is_start = "/" in marks
+        if is_start:
+            phrase_pos = 0
+            fallen = False
+        if kana == "っ":
+            phrase_pos = 1
+            fallen = False
+            continue
+        if "'" in marks:
+            if out:
+                out[-1] = "H"
+            fallen = not is_start
+            out.append("L")
+            phrase_pos += 1
+            continue
+        if fallen or phrase_pos == 0:
+            out.append("L")
+        else:
+            out.append("H")
+        phrase_pos += 1
+    return out
+
+
+def assert_round_trip(groups: list[tuple[Mora, ...]]) -> None:
+    """渲染后的记号必须能还原出同一串 H/L。"""
+    rendered = render_run(groups)
+    target = [mora.level for group in groups for mora in group]
+    audible = [kana for _, kana in _tokens(rendered) if kana != "っ"]
+    assert len(audible) == len(target), rendered
+    assert _simulate(rendered) == target, rendered
+
+
+def test_round_trip_single_syllables() -> None:
+    for yinjie in syllables():
+        onset, rhyme = READINGS[yinjie]
+        for tone in (1, 2, 3, 4, 5):
+            for previous in (0, 1, 2, 3, 4, 5):
+                groups = [build_moras(onset, rhyme, tone, previous_tone=previous)]
+                assert_round_trip(groups)
+
+
+def test_round_trip_syllable_pairs() -> None:
+    sample = ("da", "jia", "liang", "ban", "jing", "shi", "tou", "zi", "yi", "bu")
+    for first in sample:
+        for second in sample:
+            for tone_a in (1, 2, 3, 4, 5):
+                for tone_b in (1, 2, 3, 4, 5):
+                    groups = [
+                        _moras(first, tone_a, 0),
+                        _moras(second, tone_b, tone_a),
+                    ]
+                    assert_round_trip(groups)
