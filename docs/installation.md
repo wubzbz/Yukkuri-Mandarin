@@ -1,7 +1,7 @@
 # 安装方式
 
 > [!NOTE]
-> 本文档适用于 **2.0** 版以上。旧版安装文档见 [archive/1.0/installation.md](archive/1.0/installation.md)。
+> 本文档适用于 **3.0** 版以上。参见 [旧版文档导航](archive/README.md)。
 
 ## 0. 目录
 
@@ -55,7 +55,7 @@ pip install --upgrade yukkuri-mandarin
 下载完成后，在终端中执行以下命令进行安装：
 
 ```bash
-pip install yukkuri-mandarin-<版本号，比如2.0.0>-py3-none-any.whl
+pip install yukkuri-mandarin-<版本号，比如3.0.0>-py3-none-any.whl
 ```
 > [!IMPORTANT]
 > 请将`yukkuri-mandarin-x.x.x-py3-none-any.whl`替换为您实际下载的文件名。
@@ -112,7 +112,8 @@ uv build
 
 ---
 
-**注意** :warning: ：如果您不确定安装是否会带来依赖项冲突，建议在虚拟环境中进行安装，以避免与系统Python环境冲突。可以使用`venv`或`virtualenv`创建虚拟环境：
+> [!WARNING]
+> 如果您不确定安装是否会带来依赖项冲突，建议在虚拟环境中进行安装，以避免与系统Python环境冲突。可以使用`venv`或`virtualenv`创建虚拟环境：
 
 ```bash
 # 创建虚拟环境
@@ -124,6 +125,3 @@ source myenv/bin/activate
 # 激活虚拟环境（Windows）
 myenv\Scripts\activate
 ```
-
-
-

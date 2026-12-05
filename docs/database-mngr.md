@@ -1,7 +1,7 @@
 # 如何管理拼音数据库
 
 > [!NOTE]
-> 本文档适用于 **2.0** 版以上。旧版文档见 [archive/1.0/database-mngr.md](archive/1.0/database-mngr.md)。
+> 本文档适用于 **3.0** 版以上。参见 [旧版文档导航](archive/README.md)。
 
 ## 0. 开始之前
 

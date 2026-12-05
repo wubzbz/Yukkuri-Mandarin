@@ -1,7 +1,7 @@
 # 发音规则
 
 > [!NOTE]
-> 本文档适用于 **2.0** 版以上。旧版文档见 [archive/1.0/phonology.md](archive/1.0/phonology.md)。
+> 本文档适用于 **3.0** 版以上。参见 [旧版文档导航](archive/README.md)。
 
 ## 1. 基本概念
 
