@@ -15,6 +15,7 @@ from typing import Iterable, Iterator, List, Optional, Sequence, Union
 from .connection import is_bundled_path, open_connection
 from .errors import DatabaseUnavailableError, ReadOnlyDatabaseError
 from .models import PinyinEntry
+from ..mora import split_morae
 
 #: SQLite 的变量上限约为 999，每行占 2 个参数
 _CHUNK_SIZE = 400
@@ -123,27 +124,16 @@ class PinyinRepository:
             raise FileExistsError(f"数据库已存在：{target}")
 
         # 先物化并校验，任何一条非法都在创建临时文件之前失败
-        validated = [
-            PinyinEntry(entry.yinjie, entry.onset, entry.rhyme, entry.short)
-            for entry in _validated(entries)
-        ]
+        validated = _prepare_entries(entries)
         temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        if temp.exists():
-            temp.unlink()
+        _discard_temp(temp)
         try:
-            conn = open_connection(temp, create=True)
-            try:
-                repo = cls(conn)
-                repo.upsert_many(validated)
-            finally:
-                conn.close()
+            _write_temp(temp, validated)
             os.replace(temp, target)
+            # 旧库若残留 -wal/-shm/-journal，替换主文件后会被重放，必须清掉
+            _remove_sidecars(target)
         except Exception:
-            if temp.exists():
-                try:
-                    temp.unlink()
-                except OSError:
-                    pass
+            _discard_temp(temp)
             raise
 
     def close(self) -> None:
@@ -182,7 +172,12 @@ class PinyinRepository:
 
         Returns:
             与输入等长、顺序一致的列表；未命中的位置为 None。
+
+        Raises:
+            TypeError: 传入的是单个字符串而不是序列。
         """
+        if isinstance(yinjies, str):
+            raise TypeError("yinjies 必须是音节序列，不能传单个字符串。")
         if not yinjies:
             return []
         result: List[Optional[PinyinEntry]] = []
@@ -304,13 +299,58 @@ def _validated(entries: Iterable[PinyinEntry]) -> Iterator[PinyinEntry]:
         yield entry
 
 
+def _prepare_entries(entries: Iterable[PinyinEntry]) -> List[PinyinEntry]:
+    """校验全部记录，并拒绝重复的音节。"""
+    validated = [
+        PinyinEntry(entry.yinjie, entry.onset, entry.rhyme, entry.short)
+        for entry in _validated(entries)
+    ]
+    yinjies = [entry.yinjie for entry in validated]
+    if len(set(yinjies)) != len(yinjies):
+        raise ValueError("存在重复的音节，请检查输入。")
+    return validated
+
+
+def _write_temp(path: Path, entries: List[PinyinEntry]) -> None:
+    """把记录写入临时数据库文件。"""
+    conn = open_connection(path, create=True)
+    try:
+        PinyinRepository(conn).upsert_many(entries)
+    finally:
+        conn.close()
+
+
+def _discard_temp(path: Path) -> None:
+    """删除临时文件及其边车文件（best-effort）。"""
+    if path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    _remove_sidecars(path)
+
+
+def _remove_sidecars(path: Path) -> None:
+    """删除 SQLite 的 -journal / -wal / -shm 边车文件（best-effort）。"""
+    for suffix in ("-journal", "-wal", "-shm"):
+        sidecar = path.with_name(path.name + suffix)
+        try:
+            sidecar.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+
 def _validate_entry(entry: PinyinEntry) -> None:
     """校验一条记录的基本格式。"""
-    if not isinstance(entry.yinjie, str) or not entry.yinjie:
+    if not isinstance(entry.yinjie, str) or not entry.yinjie.strip():
         raise ValueError("音节不能为空。")
-    if not isinstance(entry.onset, str) or not entry.onset:
+    if not isinstance(entry.onset, str) or not entry.onset.strip():
         raise ValueError(f"声部不能为空：{entry.yinjie}。")
-    if not isinstance(entry.rhyme, str) or not entry.rhyme:
+    if not isinstance(entry.rhyme, str) or not entry.rhyme.strip():
         raise ValueError(f"韵部不能为空：{entry.yinjie}。")
     if not isinstance(entry.short, str):
         raise ValueError(f"短读必须是字符串：{entry.yinjie}。")
+    if entry.short and len(split_morae(entry.short)) != 1:
+        raise ValueError(f"短读必须是一拍：{entry.yinjie}。")

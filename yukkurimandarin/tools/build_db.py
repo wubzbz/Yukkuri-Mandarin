@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence, Union
 
-from ..db import PinyinEntry, PinyinRepository, ReadOnlyDatabaseError
+from ..db import PinyinEntry, PinyinRepository, YukkuriDBError
 from ..tablegen.readings import READINGS, SHORT
 
 _DEFAULT_OUTPUT = "yinjie_database.db"
@@ -62,7 +62,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         count = build_database(Path(args.output), overwrite=args.overwrite)
-    except (OSError, sqlite3.Error, ValueError, ReadOnlyDatabaseError) as exc:
+    except (OSError, sqlite3.Error, ValueError, YukkuriDBError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
     print(f"已写入 {count} 条记录：{args.output}")

@@ -90,9 +90,10 @@ def _initialize(conn: sqlite3.Connection, readonly: bool) -> None:
     conn.row_factory = sqlite3.Row
     conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
     if readonly:
-        check_version(conn.execute("PRAGMA user_version").fetchone()[0])
+        check_version(conn)
     else:
-        # 不强制 WAL：自定义库保持原有日志模式，避免只读打开产生 -wal/-shm
+        # 不强制 WAL：自定义库保持原有日志模式。
+        # 注意：只读打开 WAL 模式的库时，SQLite 仍可能创建 -wal/-shm。
         migrate(conn)
         conn.commit()
 

@@ -51,11 +51,15 @@ def test_get_many_empty(db_path):
         assert repo.get_many([]) == []
 
 
-def test_get_many_chunked(db_path, entries):
+def test_get_many_chunked(db_path):
+    with PinyinRepository.open(db_path) as repo:
+        repo.upsert_many(
+            [PinyinEntry(f"y{index}", "あ", "あ") for index in range(900)]
+        )
+    keys = [f"y{index}" for index in range(900)]
     with PinyinRepository.open(db_path, readonly=True) as repo:
-        result = repo.get_many(["ni"] * 900)
-    assert len(result) == 900
-    assert all(item == entries[0] for item in result)
+        result = repo.get_many(keys)
+    assert [entry.yinjie if entry else None for entry in result] == keys
 
 
 def test_iter_all(db_path):
@@ -108,6 +112,15 @@ def test_short_is_stored(db_path):
         assert entry.short == "ず"
 
 
+def test_create_rejects_duplicate_yinjie(tmp_path):
+    path = tmp_path / "dup.db"
+    with pytest.raises(ValueError, match="重复的音节"):
+        PinyinRepository.create(
+            path,
+            [PinyinEntry("ni", "に", "い"), PinyinEntry("ni", "に", "いー")],
+        )
+
+
 def test_create_existing_fails(db_path):
     with pytest.raises(FileExistsError):
         PinyinRepository.create(db_path, [])
@@ -134,11 +147,24 @@ def test_create_overwrite_failure_keeps_old(db_path, entries):
     PinyinEntry("", "あ", "あ"),
     PinyinEntry("a", "", "あ"),
     PinyinEntry("a", "あ", ""),
+    PinyinEntry("a", " ", " "),
 ])
 def test_invalid_entry(db_path, entry):
     with PinyinRepository.open(db_path) as repo:
         with pytest.raises(ValueError):
             repo.upsert(entry)
+
+
+def test_short_must_be_one_mora(db_path):
+    with PinyinRepository.open(db_path) as repo:
+        with pytest.raises(ValueError, match="短读必须是一拍"):
+            repo.upsert(PinyinEntry("zi", "ず", "い", "ずい"))
+
+
+def test_get_many_rejects_single_string(db_path):
+    with PinyinRepository.open(db_path, readonly=True) as repo:
+        with pytest.raises(TypeError):
+            repo.get_many("ni")  # type: ignore[arg-type]
 
 
 def test_read_only_rejects_writes(db_path):
@@ -165,6 +191,9 @@ def test_bundled_database_contains_all_syllables():
         assert entry is not None
         assert entry.onset == "に"
         assert entry.rhyme == "い"
+        zi = repo.get("zi")
+        assert zi is not None
+        assert zi.short == "ず"
 
 
 def test_is_bundled_path(db_path):

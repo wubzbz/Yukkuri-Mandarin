@@ -29,6 +29,11 @@ _LEGACY_MESSAGE = (
     "`python -m yukkurimandarin.tools.build_db <路径>` 重新生成数据库。"
 )
 
+_EMPTY_MESSAGE = "数据库为空，请用可写方式打开以创建表，或先用 build_db 生成。"
+
+#: v3 表必须包含的列（允许将来增加列）
+_REQUIRED_COLUMNS = ("yinjie", "onset", "rhyme", "short")
+
 
 def create_schema(conn: sqlite3.Connection) -> None:
     """创建当前版本的表结构。
@@ -56,6 +61,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
+        _check_structure(conn)
         return
     if version > SCHEMA_VERSION:
         raise SchemaError(
@@ -66,22 +72,38 @@ def migrate(conn: sqlite3.Connection) -> None:
     create_schema(conn)
 
 
-def check_version(version: int) -> None:
-    """校验只读打开的数据库版本。
+def check_version(conn: sqlite3.Connection) -> None:
+    """校验只读打开的数据库版本与表结构。
 
     Args:
-        version: ``PRAGMA user_version`` 读出的版本号。
+        conn: 只读连接。
 
     Raises:
-        SchemaError: 版本不是当前版本。
+        SchemaError: 版本不是当前版本，或表结构缺列。
     """
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
+        _check_structure(conn)
         return
     if version > SCHEMA_VERSION:
         raise SchemaError(
             f"数据库版本 {version} 高于当前代码支持的版本 {SCHEMA_VERSION}。"
         )
+    if version == 0 and not _table_names(conn):
+        raise SchemaError(_EMPTY_MESSAGE)
     raise SchemaError(_LEGACY_MESSAGE)
+
+
+def _check_structure(conn: sqlite3.Connection) -> None:
+    """确认表存在且包含 v3 必需的列。"""
+    columns = {
+        row[1] for row in conn.execute("PRAGMA table_info(pinyin_data)")
+    }
+    missing = [name for name in _REQUIRED_COLUMNS if name not in columns]
+    if missing:
+        raise SchemaError(
+            f"拼音数据库缺少必需的列：{', '.join(missing)}；请重新生成数据库。"
+        )
 
 
 def _table_names(conn: sqlite3.Connection) -> set[str]:

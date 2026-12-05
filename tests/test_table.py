@@ -26,7 +26,8 @@ def test_fill_csv_absolute(tmp_path):
     assert rows[0] == list(CSV_HEADERS)
     assert len(rows) == count + 1
     expected = [
-        PinyinEntry(y, o, r, SHORT.get(y, "")) for y, (o, r) in READINGS.items()
+        PinyinEntry(y, READINGS[y][0], READINGS[y][1], SHORT.get(y, ""))
+        for y in sorted(READINGS)
     ]
     assert read_table(target) == expected
 
@@ -52,4 +53,8 @@ def test_fill_xlsx(monkeypatch, tmp_path):
     count = table.fill_xlsx(target)
     assert target.exists()
     assert count == 415
-    assert len(read_table(target)) == count
+    expected = [
+        PinyinEntry(y, READINGS[y][0], READINGS[y][1], SHORT.get(y, ""))
+        for y in sorted(READINGS)
+    ]
+    assert read_table(target) == expected

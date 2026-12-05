@@ -20,8 +20,9 @@ _DEFAULT_XLSX = "gr_yinjie_table.xlsx"
 
 
 def iter_rows() -> Iterator[Tuple[str, str, str, str]]:
-    """逐行生成 ``(音节, 声部, 韵部, 短读)``。"""
-    for yinjie, (onset, rhyme) in READINGS.items():
+    """逐行生成 ``(音节, 声部, 韵部, 短读)``，按音节排序。"""
+    for yinjie in sorted(READINGS):
+        onset, rhyme = READINGS[yinjie]
         yield yinjie, onset, rhyme, SHORT.get(yinjie, "")
 
 

@@ -30,7 +30,7 @@ def test_new_database_uses_current_version(tmp_path):
         conn.close()
 
 
-@pytest.mark.parametrize("version", [0, 1])
+@pytest.mark.parametrize("version", [0, 1, 2])
 def test_legacy_database_rejected(tmp_path, version):
     path = tmp_path / "legacy.db"
     _legacy_database(path, version=version)
@@ -64,3 +64,34 @@ def test_incomplete_v1_table_rejected(tmp_path):
     _legacy_database(path, version=0)
     with pytest.raises(SchemaError, match="旧版拼音数据库"):
         PinyinRepository.open(path)
+
+
+def test_v3_marked_but_missing_columns_rejected(tmp_path):
+    path = tmp_path / "bad.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE pinyin_data ("
+        "yinjie TEXT NOT NULL, tone TEXT NOT NULL, hiragana TEXT NOT NULL)"
+    )
+    conn.execute("PRAGMA user_version = 3")
+    conn.commit()
+    conn.close()
+    with pytest.raises(SchemaError, match="缺少必需的列"):
+        PinyinRepository.open(path)
+
+
+def test_v3_marked_but_missing_table_rejected(tmp_path):
+    path = tmp_path / "bad2.db"
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA user_version = 3")
+    conn.commit()
+    conn.close()
+    with pytest.raises(SchemaError, match="缺少必需的列"):
+        PinyinRepository.open(path)
+
+
+def test_empty_file_readonly_rejected(tmp_path):
+    path = tmp_path / "empty.db"
+    path.touch()
+    with pytest.raises(SchemaError, match="数据库为空"):
+        PinyinRepository.open(path, readonly=True)

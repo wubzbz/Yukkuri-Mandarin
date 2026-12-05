@@ -39,6 +39,22 @@ def test_read_rejects_legacy_header(tmp_path):
         read_table(path)
 
 
+def test_read_gbk_csv_wrapped(tmp_path):
+    path = tmp_path / "gbk.csv"
+    path.write_bytes("拼音,声,韵,短读\nni,に,い,\n".encode("gbk"))
+    with pytest.raises(TransferError, match="读取表格失败"):
+        read_table(path)
+
+
+def test_header_allows_trailing_empty_column(tmp_path):
+    path = tmp_path / "tail.csv"
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["拼音", "声", "韵", "短读", ""])
+        writer.writerow(["ni", "に", "い", ""])
+    assert read_table(path) == [PinyinEntry("ni", "に", "い")]
+
+
 def test_read_bad_header(tmp_path):
     path = tmp_path / "bad.csv"
     with path.open("w", encoding="utf-8-sig", newline="") as handle:

@@ -31,6 +31,38 @@ def test_text_convert_punctuation():
     assert text_convert("你好，世界！") == "にい'は/お、す'/いじ'え。"
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    ("桌子", "/っずを'ず"),
+    ("椅子", "'い/いず"),
+    ("石头", "すい'と"),
+    ("北京", "'べ/いじいん"),
+    ("你好", "にい'は/お"),
+    ("好人", "'は/お/れん"),
+    ("养鱼", "'や/あ/ん/ゆう"),
+    ("大家", "だ'/あじゃあ"),
+    ("差不多", "つ'あ/ぶでを"),
+    ("爸爸", "ば'あ/ば"),
+])
+def test_text_convert_examples(text, expected):
+    # 端到端：内置数据库 + 短读 + 记号合成
+    assert text_convert(text) == expected
+
+
+def test_short_form_comes_from_database(tmp_path):
+    path = tmp_path / "db.db"
+    PinyinRepository.create(path, [
+        PinyinEntry("zhuo", "ず", "を"),
+        PinyinEntry("zi", "ず", "い"),
+    ])
+    config = Config(database=path)
+    # 没有短读：子 读两拍
+    assert text_convert("桌子", config=config) == "/っずを'ず/い"
+    with PinyinRepository.open(path) as repo:
+        repo.upsert(PinyinEntry("zi", "ず", "い", "ず"))
+    # 补上短读后压成一拍
+    assert text_convert("桌子", config=config) == "/っずを'ず"
+
+
 def test_pinyin_convert():
     assert pinyin_convert(", . ; ? invalid invalid1 ", error="@") == "、。,?@@"
 

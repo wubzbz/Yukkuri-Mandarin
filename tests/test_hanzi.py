@@ -92,13 +92,14 @@ def test_fill_moras_short_neutral(tmp_path):
     )
     doc = fill_pinyin(Document.from_text("好子"))
     doc = doc.with_syllables([
-        replace(doc.syllables[0], syllable="hao", tone=3, base_tone=3),
+        # 好 变调后是 2 声，但原调是 3 声；轻声定性必须看原调
+        replace(doc.syllables[0], syllable="hao", tone=2, base_tone=3),
         replace(doc.syllables[1], syllable="zi", tone=5, base_tone=5),
     ])
     with PinyinRepository.open(path, readonly=True) as repo:
         doc = fill_moras(doc, repo)
     assert [m.kana for m in doc.syllables[1].moras] == ["ず"]
-    # 前字 3 声 → 轻声读高
+    # 前字原调 3 声 → 轻声读高
     assert doc.syllables[1].moras[0].level == "H"
 
 
