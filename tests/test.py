@@ -3,6 +3,8 @@
 
 from time import time
 
+from pypinyin import pinyin
+
 from yukkurimandarin import text_convert
 
 start = time()
@@ -18,3 +20,5 @@ print(end2 - end)
 print(text_convert("你想不想要说不要？不，不行还是部分不会。不按照就不关心。为什么不看不行？不不不不不！好人"))
 end3 = time()
 print(end3 - end2)
+
+print(pinyin("妈妈"))

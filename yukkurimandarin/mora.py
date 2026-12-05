@@ -15,6 +15,7 @@ from typing import Literal
 Level = Literal["H", "L"]
 
 #: 小写假名：并入前一拍；「っ」「ん」不在此列，它们各自成拍
+#: 只支持平假名——AquesTalk 的音声记号不接受片假名。
 _SMALL = frozenset("ゃゅょぁぃぅぇぉゎ")
 
 

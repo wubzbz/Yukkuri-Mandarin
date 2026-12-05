@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from ..mora import Level
 from ..phonology.notation import render_run
 from .non_hanzi import convert_run
 
@@ -33,10 +34,23 @@ def assemble(
         拼装后的文本。
     """
     parts = []
+    previous_level: Optional[Level] = None
     for run in doc.runs:
         if run.kind == "hanzi":
             groups = [syllable.moras for syllable in doc.run_syllables(run)]
-            parts.append(render_run(groups, without_accent=without_accent))
+            parts.append(
+                render_run(
+                    groups,
+                    without_accent=without_accent,
+                    previous_level=previous_level,
+                )
+            )
+            moras = [mora for group in groups for mora in group]
+            previous_level = moras[-1].level if moras else None
         else:
-            parts.append(convert_run(doc.run_text(run), run.kind, config))
+            text = convert_run(doc.run_text(run), run.kind, config)
+            parts.append(text)
+            if text:
+                # 保留下来的非汉字（标点、假名、英文等）会打断音高链
+                previous_level = None
     return doc.join(parts)

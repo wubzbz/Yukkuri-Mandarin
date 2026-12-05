@@ -1,4 +1,8 @@
-"""默认音节表与音声记号合成。"""
+"""默认音节表与音声记号合成。
+
+本文件只测「数据表 + 记号层」；数据库、短读与管线端到端行为见
+``test_api.py`` / ``test_hanzi.py``。
+"""
 
 from __future__ import annotations
 

@@ -148,7 +148,8 @@ class Converter:
                     _render_pinyin_run(run, self.repository, error, without_accent)
                 )
                 run = []
-                parts.append(_PUNCTUATION.get(syllable, error))
+                fallback = syllable if error == "keep" else error
+                parts.append(_PUNCTUATION.get(syllable, fallback))
             else:
                 run.append((syllable, tone))
         parts.append(_render_pinyin_run(run, self.repository, error, without_accent))
@@ -161,7 +162,7 @@ def _render_pinyin_run(
     error: str,
     without_accent: bool,
 ) -> str:
-    """渲染一个句切内的拼音 token。"""
+    """渲染一个句切内的拼音 token；查不到的音节会切断句切。"""
     if not tokens:
         return ""
     entries = repository.get_many([syllable for syllable, _ in tokens])
@@ -172,13 +173,28 @@ def _render_pinyin_run(
     groups: List[Tuple[Mora, ...]] = []
     parts: List[str] = []
     previous = 0
+    previous_level = None
+
+    def flush() -> None:
+        nonlocal groups, previous, previous_level
+        if groups:
+            parts.append(
+                render_run(
+                    groups,
+                    without_accent=without_accent,
+                    previous_level=previous_level,
+                )
+            )
+            moras = [mora for group in groups for mora in group]
+            previous_level = moras[-1].level if moras else None
+        groups = []
+        previous = 0
+
     for (syllable, tone), entry in zip(tokens, entries):
         if entry is None:
-            if groups:
-                parts.append(render_run(groups, without_accent=without_accent))
-                groups = []
+            flush()
             parts.append(syllable if error == "keep" else error)
-            previous = tone
+            previous_level = None
             continue
         short = entry.short if tone == 5 else ""
         if short:
@@ -190,8 +206,7 @@ def _render_pinyin_run(
                 )
             )
         previous = tone
-    if groups:
-        parts.append(render_run(groups, without_accent=without_accent))
+    flush()
     return "".join(parts)
 
 

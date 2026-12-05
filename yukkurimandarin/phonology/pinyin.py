@@ -84,13 +84,15 @@ def tone_levels(
     Raises:
         ValueError: tone 不在 1–5。
     """
+    if tone not in _CONTOURS and tone != 5:
+        raise ValueError(f"声调必须是 1–5：{tone!r}。")
+    if onset < 0 or rhyme < 0:
+        raise ValueError("拍数不能为负。")
     beats = onset + rhyme
     if beats <= 0:
         return ()
     if tone == 5:
         return (neutral,) * beats
-    if tone not in _CONTOURS:
-        raise ValueError(f"声调必须是 1–5：{tone!r}。")
     head, tail = _CONTOURS[tone]
     return (head,) * onset + (tail,) * rhyme
 

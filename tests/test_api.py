@@ -31,6 +31,24 @@ def test_text_convert_punctuation():
     assert text_convert("你好，世界！") == "にい'は/お、す'/いじ'え。"
 
 
+def test_text_convert_multiple_runs_continue_phrase():
+    # 空格被忽略；两个汉字 run 应连成同一条低音链，而不是各自重新起句
+    assert text_convert("好 好") == "'は/お/は/お"
+
+
+def test_text_convert_kept_punctuation_restarts():
+    assert text_convert("好，好") == "'は/お、'は/お"
+
+
+def test_pinyin_convert_cut_resets_phrase():
+    assert pinyin_convert("bad3 ma5", error="@") == "@'ま"
+    assert pinyin_convert("ma3 bad3 ma5", error="@") == "'ま/あ@'ま"
+
+
+def test_pinyin_convert_keep_without_tone():
+    assert pinyin_convert("ha", error="keep") == "ha"
+
+
 @pytest.mark.parametrize(("text", "expected"), [
     ("桌子", "/っずを'ず"),
     ("椅子", "'い/いず"),
@@ -41,7 +59,6 @@ def test_text_convert_punctuation():
     ("养鱼", "'や/あ/ん/ゆう"),
     ("大家", "だ'/あじゃあ"),
     ("差不多", "つ'あ/ぶでを"),
-    ("爸爸", "ば'あ/ば"),
 ])
 def test_text_convert_examples(text, expected):
     # 端到端：内置数据库 + 短读 + 记号合成

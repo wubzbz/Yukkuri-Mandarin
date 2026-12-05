@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Optional, Sequence
 
 from ..mora import Level, Mora, split_morae
 from .pinyin import neutral_level, tone_levels
@@ -50,13 +50,19 @@ def build_moras(
 
 
 def render_run(
-    groups: Sequence[Sequence[Mora]], *, without_accent: bool = False
+    groups: Sequence[Sequence[Mora]],
+    *,
+    without_accent: bool = False,
+    previous_level: Optional[Level] = None,
 ) -> str:
     """渲染一个连续汉字片段（句切之内）的全部拍。
 
     Args:
         groups: 逐音节的拍序列，按发音顺序排列。
         without_accent: 为 True 时跳过记号步骤，只拼假名。
+        previous_level: 紧邻的上一个输出拍的音高。为 None 表示句首（或前面
+            有标点/停顿）；非 None 时表示这个片段与上一段低音/高音相连，
+            不应再套用句首规则。
 
     Returns:
         带音声记号的字符串；without_accent 时只含假名。
@@ -66,12 +72,19 @@ def render_run(
         return ""
     if without_accent:
         return "".join(mora.kana for mora in moras)
-    return _render_accented(moras)
+    return _render_accented(moras, previous_level)
 
 
-def _render_accented(moras: Sequence[Mora]) -> str:
+def _render_accented(
+    moras: Sequence[Mora], previous_level: Optional[Level] = None
+) -> str:
     """按拍逐个加前缀记号。"""
     levels: list[Level] = [mora.level for mora in moras]
+    offset = 0
+    if previous_level is not None:
+        # 前面还有拍：把上一拍当作相邻低音/高音，而不是句首
+        levels = [previous_level, *levels]
+        offset = 1
     count = len(levels)
     # 句中升调：把 / 放在上升前的最后一个低音拍上
     starts = {
@@ -82,7 +95,7 @@ def _render_accented(moras: Sequence[Mora]) -> str:
     starts |= _low_run_breaks(levels)
     parts: list[str] = []
     for index, mora in enumerate(moras):
-        parts.append(_prefix(levels, index, starts) + mora.kana)
+        parts.append(_prefix(levels, index + offset, starts) + mora.kana)
     return "".join(parts)
 
 
