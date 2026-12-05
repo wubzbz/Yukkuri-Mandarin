@@ -1,16 +1,25 @@
-"""按全局规则生成假名拟音。
+"""默认音节表（声/韵）与音声记号合成。
 
-本模块只负责「从规则生成」，用于构建音节表；**运行时一律查数据库**，
-不会调用这里的规则。
+:data:`READINGS` 是 415 个音节的默认读法（声部、韵部），也是内置数据库的
+数据源。运行时不直接用它：用户可以在数据库里改声/韵，转换时一律查库。
+声调 → H/L、记号合成固定在代码里，不暴露给用户。
 
-注意：随包发行的 ``yinjie_database.db`` 可能包含人工修改，未必与这里生成
-的结果一致。不要假设 ``render_hiragana`` 能复现发行库的内容。
+记号语义：
+
+- ``'`` 标记「高 → 低」，比 ``/`` 更强；句末的下降也只能写 ``H'L``；
+- ``/`` 只在**后面要抬高**或**连续低音要压住**时使用；
+- ``っ`` 是占位的无声拍，只在句首让真正的前两拍都落在高音上。
 """
 
 from __future__ import annotations
 
-# 汉语音节——平假名对应关系（首拍、次拍）
-_SYLLABLES: dict[str, tuple[str, str]] = {
+from typing import Sequence
+
+from ..mora import Level, Mora, split_morae
+from ..phonology.pinyin import neutral_level, tone_levels
+
+#: 音节 → (声部, 韵部) 假名串
+READINGS: dict[str, tuple[str, str]] = {
     "a": ("あ", "あ"),
     "ai": ("あ", "い"),
     "an": ("あ", "ん"),
@@ -430,68 +439,113 @@ _SYLLABLES: dict[str, tuple[str, str]] = {
 
 
 def syllables() -> tuple[str, ...]:
-    """返回全部合法音节（不含声调）。
-
-    Returns:
-        顺序稳定的音节元组，可直接用于生成整张音节表。
-    """
-    return tuple(_SYLLABLES)
+    """返回全部合法音节（不含声调），顺序稳定。"""
+    return tuple(READINGS)
 
 
-def render_hiragana(yinjie: str, tone: str, *, without_accent: bool = False) -> str:
-    """按全局规则生成一个音节的假名拟音。
+def build_moras(
+    onset: str, rhyme: str, tone: int, *, previous_tone: int = 0
+) -> tuple[Mora, ...]:
+    """把（声部, 韵部, 声调）展开成「拍 + 音高」。
 
     Args:
-        yinjie: 音节（不含声调）。
-        tone: 三位声调序列，字符取自 0–5，中间位不能是 0。
-        without_accent: 是否去掉音声记号。
+        onset: 声部假名串。
+        rhyme: 韵部假名串。
+        tone: 变调后的声调，1–5。
+        previous_tone: 同一句内前一个音节的**原调**，只用于轻声定性；
+            句首或片段开头传 0。
 
     Returns:
-        对应的假名拟音；未知音节返回空串。
-
-    Raises:
-        ValueError: yinjie 不是字符串，或 tone 不是合法的三位声调序列。
+        拍序列；声韵都为空时返回空元组。
     """
-    if not isinstance(yinjie, str):
-        raise ValueError("参数类型错误！必须是字符串。")
-    if not isinstance(tone, str) or len(tone) != 3:
-        raise ValueError(f"声调必须是3位数字组成的字符串: {tone}.")
-    last_tone, this_tone, next_tone = tone
-    if (
-        last_tone not in "012345"
-        or this_tone not in "12345"
-        or next_tone not in "012345"
-    ):
-        raise ValueError(f"声调格式错误: {tone}.")
-    gana = _SYLLABLES.get(yinjie)
-    if not gana:
+    onset_morae = split_morae(onset)
+    rhyme_morae = split_morae(rhyme)
+    if not onset_morae and not rhyme_morae:
+        return ()
+    if tone == 5:
+        levels = tone_levels(
+            tone,
+            len(onset_morae),
+            len(rhyme_morae),
+            neutral=neutral_level(previous_tone),
+        )
+    else:
+        levels = tone_levels(tone, len(onset_morae), len(rhyme_morae))
+    return tuple(
+        Mora(kana, level) for kana, level in zip(onset_morae + rhyme_morae, levels)
+    )
+
+
+def render_run(
+    groups: Sequence[Sequence[Mora]], *, without_accent: bool = False
+) -> str:
+    """渲染一个连续汉字片段（句切之内）的全部拍。
+
+    Args:
+        groups: 逐音节的拍序列，按发音顺序排列。
+        without_accent: 为 True 时跳过记号步骤，只拼假名。
+
+    Returns:
+        带音声记号的字符串；without_accent 时只含假名。
+    """
+    moras = [mora for group in groups for mora in group]
+    if not moras:
         return ""
     if without_accent:
-        return f"{gana[0]}{gana[1]}"
-    return _apply_accent(gana, last_tone, this_tone, next_tone)
+        return "".join(mora.kana for mora in moras)
+    return _render_accented(moras)
 
 
-def _apply_accent(
-    gana: tuple[str, str], last_tone: str, this_tone: str, next_tone: str
-) -> str:
-    """根据前、本、后三字的声调给假名加上音声记号。"""
-    first, second = gana
-    if this_tone in "15":
-        if last_tone == "0":
-            return f"/っ{first}{second}"
-        return f"{first}{second}"
-    if this_tone == "2":
-        return f"/{first}{second}"
-    if this_tone == "3":
-        if last_tone == "4":
-            if next_tone in "03":
-                return f"{first}{second}"
-            return f"{first}/{second}"
-        if next_tone == "3":
-            return f"'{first}{second}"
-        return f"'{first}/{second}"
-    if next_tone in "023":
-        return f"{first}'{second}"
-    if last_tone == "0":
-        return f"{first}'/{second}"
-    return f"{first}/{second}"
+def _render_accented(moras: Sequence[Mora]) -> str:
+    """按拍逐个加前缀记号。"""
+    levels: list[Level] = [mora.level for mora in moras]
+    count = len(levels)
+    # 句中升调：把 / 放在上升前的最后一个低音拍上
+    starts = {
+        index
+        for index in range(1, count - 1)
+        if levels[index] == "L" and levels[index + 1] == "H"
+    }
+    starts |= _low_run_breaks(levels)
+    parts: list[str] = []
+    for index, mora in enumerate(moras):
+        parts.append(_prefix(levels, index, starts) + mora.kana)
+    return "".join(parts)
+
+
+def _low_run_breaks(levels: Sequence[Level]) -> set[int]:
+    """连续低音段：除第一拍外，每拍都补 ``/`` 压住。"""
+    breaks: set[int] = set()
+    index = 0
+    while index < len(levels):
+        if levels[index] != "L":
+            index += 1
+            continue
+        end = index
+        while end < len(levels) and levels[end] == "L":
+            end += 1
+        breaks |= set(range(index + 1, end))
+        index = end
+    return breaks
+
+
+def _prefix(levels: Sequence[Level], index: int, starts: set[int]) -> str:
+    """返回第 index 拍的前缀记号。"""
+    if index == 0:
+        if levels[0] == "H":
+            # 句首就是高音：第二拍也高时，用っ吃掉默认的低音拍
+            return "" if len(levels) > 1 and levels[1] == "L" else "/っ"
+        # 句首是不稳定点：第二拍也低时，必须用 ' 压住（LLH → 'L/LH）
+        if len(levels) == 1 or levels[1] == "L":
+            return "'"
+        return ""
+    rising = index in starts
+    falling = levels[index - 1] == "H" and levels[index] == "L"
+    if rising and falling:
+        # 同一点既下降又抬高：先 ' 再 /，' 更强
+        return "'/"
+    if rising:
+        return "/"
+    if falling:
+        return "'"
+    return ""

@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, Sequence
 
 from .chars import classify, is_hanzi
+from .mora import Mora
 
 Kind = Literal["hanzi", "gana", "latin", "punctuation", "others"]
 
@@ -42,12 +43,17 @@ class Run:
 
 @dataclass(frozen=True)
 class Syllable:
-    """一个汉字的音节记录，包含拼音、声调与假名。"""
+    """一个汉字的音节记录。
+
+    字段分两步填充：先填拼音（syllable / tone / base_tone），再按数据库里
+    的声/韵填拍（moras）。``base_tone`` 保留变调前的原调，只用于轻声定性。
+    """
 
     char: str  # 汉字本身，如 "一"
     syllable: str = ""  # 不带声调的拼音，如 "yi"；未填充时为空串
-    tone: int = 0  # 0–5，5 表示轻声；0 表示尚未填充
-    kana: str = ""  # 数据库查得的假名拟音；未填充时为空串
+    tone: int = 0  # 变调后的声调，1–5；0 表示尚未填充
+    base_tone: int = 0  # 变调前的原调；0 表示尚未填充
+    moras: tuple[Mora, ...] = ()  # 每一拍的假名与目标音高
 
 
 @dataclass(frozen=True)
