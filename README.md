@@ -1,5 +1,7 @@
 # 🍊Yukkuri-Mandarin：油库里普通话
 
+[**简**](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/README.md) | [繁](README.zh-TW.md)
+
 [![PyPI - Version](https://img.shields.io/pypi/v/yukkuri-mandarin.svg)](https://pypi.org/project/yukkuri-mandarin)
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
