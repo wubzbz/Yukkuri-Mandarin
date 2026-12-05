@@ -10,9 +10,11 @@ from yukkurimandarin.tablegen.readings import READINGS, SHORT
 
 _SMALL = frozenset("ゃゅょぁぃぅぇぉゎ")
 
+
 def syllables() -> tuple[str, ...]:
     """返回全部合法音节（不含声调），顺序稳定。"""
     return tuple(READINGS)
+
 
 def _moras(yinjie: str, tone: int, previous: int) -> tuple[Mora, ...]:
     """按 pipeline 的规则展开一个音节（含短轻声）。"""
