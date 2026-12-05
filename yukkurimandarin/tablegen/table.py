@@ -1,6 +1,6 @@
-"""从规则生成完整音节表（构建工具）。
+"""导出默认音节表（构建工具）。
 
-这里生成的是**候选表**，用于从零构建数据库或补齐缺失项。
+这里导出的是**默认读法**，用于从零构建数据库或人工核对。
 随包发行的数据库可能经过人工调整，直接整表导入会覆盖这些调整；
 需要保留已有改动时，应只增量导入缺失的行。
 """
@@ -9,45 +9,24 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import Any, Iterator, List, Optional, Tuple, Union
+from typing import Any, Iterator, Optional, Tuple, Union
 
 from ..errors import MissingDependencyError
 from ..formats import CSV_HEADERS
-from .render import render_hiragana, syllables
+from .readings import READINGS, SHORT
 
 _DEFAULT_CSV = "gr_yinjie_table.csv"
 _DEFAULT_XLSX = "gr_yinjie_table.xlsx"
 
-# 三位声调：首位与末位可为 0，中间位不能为 0
-_VALID_TONES = tuple(
-    f"{first}{middle}{last}"
-    for first in "012345"
-    for middle in "12345"
-    for last in "012345"
-)
 
-
-def valid_tones() -> List[str]:
-    """返回全部合法声调组合。
-
-    Returns:
-        三位声调序列的列表，字符取自 0–5，且中间位不为 0。
-    """
-    return list(_VALID_TONES)
-
-
-def iter_rows() -> Iterator[Tuple[str, str, str]]:
-    """按规则逐行生成 ``(音节, 声调, 假名)``。
-
-    惰性生成，便于直接流式写入表格文件。
-    """
-    for yinjie in syllables():
-        for tone in _VALID_TONES:
-            yield yinjie, tone, render_hiragana(yinjie, tone)
+def iter_rows() -> Iterator[Tuple[str, str, str, str]]:
+    """逐行生成 ``(音节, 声部, 韵部, 短读)``。"""
+    for yinjie, (onset, rhyme) in READINGS.items():
+        yield yinjie, onset, rhyme, SHORT.get(yinjie, "")
 
 
 def fill_csv(file_path: Optional[Union[str, Path]] = None) -> int:
-    """把规则生成的完整音节表写入 CSV。
+    """把默认音节表写入 CSV。
 
     Args:
         file_path: 目标路径；None 时写入当前目录的 ``gr_yinjie_table.csv``。
@@ -67,7 +46,7 @@ def fill_csv(file_path: Optional[Union[str, Path]] = None) -> int:
 
 
 def fill_xlsx(file_path: Optional[Union[str, Path]] = None) -> int:
-    """把规则生成的完整音节表写入 xlsx。
+    """把默认音节表写入 xlsx。
 
     Args:
         file_path: 目标路径；None 时写入当前目录的 ``gr_yinjie_table.xlsx``。
