@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from ..tablegen.render import render_run
+from ..phonology.notation import render_run
 from .non_hanzi import convert_run
 
 if TYPE_CHECKING:
