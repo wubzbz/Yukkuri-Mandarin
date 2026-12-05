@@ -1,7 +1,7 @@
-"""汉字段处理：填拼音、查假名。
+"""汉字段处理：填拼音、按数据库填拍。
 
-拼音与声调的获取、变调规则分别由 phonology 包负责；本模块只做
-「把结果写回 Document」以及「按音节查数据库」。
+拼音与声调的获取由 phonology 包负责；本模块只做「把结果写回 Document」
+以及「按音节查数据库，把声/韵展开成拍」。
 """
 
 from __future__ import annotations
@@ -9,24 +9,27 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Optional
 
-from ..phonology.pinyin import build_serial, to_syllables
+from ..mora import Mora
+from ..phonology.notation import build_moras
+from ..phonology.pinyin import to_syllables
 
 if TYPE_CHECKING:
     from jieba import Tokenizer
 
+    from ..db.models import PinyinEntry
     from ..db.repository import PinyinRepository
-    from ..segments import Document
+    from ..segments import Document, Syllable
 
 
 def fill_pinyin(doc: Document, tokenizer: Optional[Tokenizer] = None) -> Document:
-    """为 Document 中的汉字填入拼音与声调。
+    """为 Document 中的汉字填入拼音、声调与原调。
 
     Args:
         doc: 由 ``Document.from_text`` 生成的文档。
         tokenizer: jieba 分词器；为 None 时使用默认分词器，未安装则不分词。
 
     Returns:
-        音节已填充的新 Document；假名仍为空。
+        音节已填充的新 Document；拍仍为空。
 
     Raises:
         ValueError: 拼音数量与汉字数量不一致。
@@ -44,46 +47,59 @@ def fill_pinyin(doc: Document, tokenizer: Optional[Tokenizer] = None) -> Documen
             )
         for offset, (syllable, tone) in enumerate(pairs):
             index = run.syl_start + offset
-            updated[index] = replace(updated[index], syllable=syllable, tone=tone)
+            updated[index] = replace(
+                updated[index], syllable=syllable, tone=tone, base_tone=tone
+            )
     return doc.with_syllables(updated)
 
 
-def fill_kana(
-    doc: Document, repository: PinyinRepository, *, default: str = ""
-) -> Document:
-    """查询数据库，为每个音节填入假名拟音。
+def fill_moras(doc: Document, repository: PinyinRepository) -> Document:
+    """查询数据库，为每个音节填入拍（假名 + 音高）。
 
     所有音节的查询合并为一次批量请求，避免逐字查库。
 
     Args:
         doc: 已完成拼音与变调的文档。
         repository: 拼音数据库仓储。
-        default: 查询无结果时使用的假名。
 
     Returns:
-        假名已填充的新 Document。
+        拍已填充的新 Document；数据库里没有的音节留空。
     """
     updated = list(doc.syllables)
-    serials: list[tuple[str, str]] = []
+    keys: list[str] = []
     positions: list[int] = []
+    previous: list[int] = []
     for run in doc.runs:
         if run.kind != "hanzi":
             continue
-        pairs = [
-            (syllable.syllable, syllable.tone)
-            for syllable in updated[run.syl_start:run.syl_end]
-        ]
-        for offset, serial in enumerate(build_serial(pairs)):
-            serials.append(serial)
-            positions.append(run.syl_start + offset)
+        for index in range(run.syl_start, run.syl_end):
+            keys.append(updated[index].syllable)
+            positions.append(index)
+            previous.append(
+                updated[index - 1].base_tone if index > run.syl_start else 0
+            )
 
-    entries = repository.get_many(serials)
-    if len(entries) != len(serials):
+    entries = repository.get_many(keys)
+    if len(entries) != len(keys):
         raise ValueError(
-            f"批量查询结果数量不一致：{len(entries)} != {len(serials)}。"
+            f"批量查询结果数量不一致：{len(entries)} != {len(keys)}。"
         )
-    for index, entry in zip(positions, entries):
-        kana = entry.hiragana if entry is not None else default
-        if updated[index].kana != kana:
-            updated[index] = replace(updated[index], kana=kana)
+    for position, prev_tone, entry in zip(positions, previous, entries):
+        moras = _moras_for(updated[position], entry, prev_tone)
+        if updated[position].moras != moras:
+            updated[position] = replace(updated[position], moras=moras)
     return doc.with_syllables(updated)
+
+
+def _moras_for(
+    syllable: Syllable, entry: Optional[PinyinEntry], previous_tone: int
+) -> tuple[Mora, ...]:
+    """把一个音节的数据库读法展开成拍。"""
+    if entry is None:
+        return ()
+    tone = syllable.tone
+    if tone == 5 and entry.short:
+        return build_moras("", entry.short, tone, previous_tone=previous_tone)
+    return build_moras(
+        entry.onset, entry.rhyme, tone, previous_tone=previous_tone
+    )
