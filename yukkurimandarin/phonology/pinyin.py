@@ -1,7 +1,17 @@
-"""拼音获取与声调序列构造。
+"""拼音获取与声调 → 每拍 H/L。
 
 本模块只依赖 pypinyin，不涉及分词、数据库或假名；
 分词（jieba）由 pipeline 层负责，便于单独测试音系规则。
+
+声调轮廓按「声部 / 韵部」两段给：
+
+- 1 声：全 H
+- 2 声：声部 L，韵部 H
+- 3 声：全 L（半三声）
+- 4 声：声部 H，韵部 L
+- 轻声：整段 H 或整段 L，由前字原调决定
+
+「首拍 / 其余」是错的：良 liang 的声部「りあ」是两拍，2 声应为 L L H。
 """
 
 from __future__ import annotations
@@ -10,10 +20,17 @@ from typing import Sequence
 
 from pypinyin import Style, pinyin
 
-# 数据库查询用的 (音节, 三位声调序列)
-Serial = tuple[str, str]
+from ..mora import Level
 
 _TONE_CHARS = frozenset("012345")
+
+#: 四声的「(声部, 韵部)」轮廓
+_CONTOURS: dict[int, tuple[Level, Level]] = {
+    1: ("H", "H"),
+    2: ("L", "H"),
+    3: ("L", "L"),
+    4: ("H", "L"),
+}
 
 
 def to_syllables(words: Sequence[str]) -> list[tuple[str, int]]:
@@ -50,24 +67,43 @@ def split_tone(pinyin: str) -> tuple[str, int]:
     return pinyin[:-1], int(pinyin[-1])
 
 
-def build_serial(syllables: Sequence[tuple[str, int]]) -> list[Serial]:
-    """构造数据库查询用的 (音节, 三位声调序列)。
-
-    三位序列为「前字调 + 本字调 + 后字调」；首字的前调与末字的后调记为 0，
-    对应旧的片段边界标记。
+def tone_levels(
+    tone: int, onset: int, rhyme: int, *, neutral: Level = "L"
+) -> tuple[Level, ...]:
+    """返回一个音节各拍的目标音高。
 
     Args:
-        syllables: 同一连续片段内的 (拼音, 声调) 序列。
+        tone: 声调，1–5；5 表示轻声。
+        onset: 声部拍数。
+        rhyme: 韵部拍数。
+        neutral: 轻声使用的音高，仅在 tone 为 5 时生效。
 
     Returns:
-        与输入等长的 Serial 列表。
+        长度为 ``onset + rhyme`` 的 H/L 元组；拍数为 0 时返回空元组。
+
+    Raises:
+        ValueError: tone 不在 1–5。
     """
-    if not syllables:
-        return []
-    tones = [tone for _, tone in syllables]
-    serial: list[Serial] = []
-    for index, (syllable, tone) in enumerate(syllables):
-        previous = tones[index - 1] if index > 0 else 0
-        following = tones[index + 1] if index + 1 < len(tones) else 0
-        serial.append((syllable, f"{previous}{tone}{following}"))
-    return serial
+    beats = onset + rhyme
+    if beats <= 0:
+        return ()
+    if tone == 5:
+        return (neutral,) * beats
+    if tone not in _CONTOURS:
+        raise ValueError(f"声调必须是 1–5：{tone!r}。")
+    head, tail = _CONTOURS[tone]
+    return (head,) * onset + (tail,) * rhyme
+
+
+def neutral_level(previous_tone: int) -> Level:
+    """轻声的音高。
+
+    前字上声（3）后读高，其余（含句首 0、轻声后 5）读低。
+
+    Args:
+        previous_tone: 同一句内前一个音节的**原调**；句首传 0。
+
+    Returns:
+        ``"H"`` 或 ``"L"``。
+    """
+    return "H" if previous_tone == 3 else "L"
