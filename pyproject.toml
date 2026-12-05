@@ -12,7 +12,7 @@ readme = "README.md"
 requires-python = ">=3.9,<4"
 dependencies = ["pypinyin>=0.54.0"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Natural Language :: Chinese (Simplified)",
     "Natural Language :: Chinese (Traditional)",
     "Natural Language :: Japanese",
