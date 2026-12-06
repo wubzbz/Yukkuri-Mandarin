@@ -115,6 +115,7 @@ Yukkuri-Mandarin/
 │   └── check_docs.py         # README / docs 链接与锚点检查
 └── tests/
     ├── test_*.py             # 与模块对应的测试（16 个文件）
+    ├── conftest.py           # 共享 mock 数据库（固定测试音节表）
     ├── test.py               # 手动计时脚本（勿作为正式测试）
     ├── modify_pydb.py        # 手动重建数据库脚本
     └── test_data/            # 测试数据（*.csv / *.xlsx，被 .gitignore 忽略）
@@ -219,7 +220,7 @@ with Converter(Config(database="mine.db")) as conv:
   `neutral_level(previous_tone)` 决定轻声高低（前字 3 声 → H）。
 - `phonology.notation.build_moras(onset, rhyme, tone)` 展开成拍；
   `render_run(groups, without_accent=False, terminal=True)` 在一个句切内合成记号；
-  句末只有两拍的低音段省略末拍 `/`（`H'L/L` → `H'LL`），`terminal=False` 时保留。
+  句末 H 后只有两拍的低音段省略末拍 `/`（`H'L/L` → `H'LL`），`terminal=False` 时保留。
 - `fill_csv(path=None)` / `fill_xlsx(path=None)` 写默认音节表（415 行，含短读列）；后缀不对会自动修正。
 - `tools.build_db`：`python -m yukkurimandarin.tools.build_db [output] [--overwrite]`，生成 415 条记录；拒绝内置路径，失败返回码 1。
 
@@ -243,6 +244,10 @@ with Converter(Config(database="mine.db")) as conv:
 - 命名：`tests/test_<模块名>.py`，与源码模块对应；大量使用 `@pytest.mark.parametrize` 做表驱动测试。
 - 文件系统：使用 `tmp_path`，不要写仓库内文件；不要引入 session 级 fixture。
 - 内置库：测试默认转换会读内置库；不要尝试写它。需要可写库时用 `PinyinRepository.create(tmp_path / "x.db", ...)`。
+- 数据解耦：端到端固定用例使用 `tests/conftest.py` 的 `mock_config`（固定测试音节表），
+  记号层用例使用 `tests/test_render.py` 里的 `_TEST_READINGS`；只有数据不变量测试
+  （表完整性、短读必须一拍、遍历 `READINGS` 的 round-trip）直接读 `READINGS` / `SHORT`。
+  调整 `readings.py` 或内置库时，不应需要修改这些固定端到端用例。
 - 可选依赖：用 `pytest.importorskip("jieba")` / `pytest.importorskip("openpyxl")`，不要用模块级 `_HAS_*` 标志。
 - `tests/test.py`、`tests/modify_pydb.py` 是手动脚本，不会被 pytest 收集。
 - 修改数字读法、变调或数据库行为时，务必补对应的参数化用例。
