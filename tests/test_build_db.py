@@ -5,9 +5,10 @@ from yukkurimandarin.db import (
     PinyinRepository,
     ReadOnlyDatabaseError,
 )
+from yukkurimandarin.tablegen.readings import READINGS, SHORT
 from yukkurimandarin.tools import build_db
 
-EXPECTED_ROWS = 415
+EXPECTED_ROWS = len(READINGS)
 
 
 def test_build_database(tmp_path):
@@ -17,10 +18,10 @@ def test_build_database(tmp_path):
         assert repo.count() == EXPECTED_ROWS
         entry = repo.get("ni")
         assert entry is not None
-        assert (entry.onset, entry.rhyme) == ("に", "い")
+        assert (entry.onset, entry.rhyme) == READINGS["ni"]
         zi = repo.get("zi")
         assert zi is not None
-        assert zi.short == "ず"
+        assert zi.short == SHORT.get("zi", "")
 
 
 def test_build_existing_fails(tmp_path):

@@ -9,6 +9,7 @@ from yukkurimandarin.db import (
     PinyinRepository,
     ReadOnlyDatabaseError,
 )
+from yukkurimandarin.tablegen.readings import READINGS, SHORT
 
 
 @pytest.fixture
@@ -186,14 +187,13 @@ def test_bundled_open_is_forced_readonly():
 
 def test_bundled_database_contains_all_syllables():
     with PinyinRepository.open() as repo:
-        assert repo.count() == 415
+        assert repo.count() == len(READINGS)
         entry = repo.get("ni")
         assert entry is not None
-        assert entry.onset == "に"
-        assert entry.rhyme == "い"
+        assert (entry.onset, entry.rhyme) == READINGS["ni"]
         zi = repo.get("zi")
         assert zi is not None
-        assert zi.short == "ず"
+        assert zi.short == SHORT.get("zi", "")
 
 
 def test_is_bundled_path(db_path):

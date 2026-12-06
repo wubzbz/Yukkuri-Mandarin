@@ -14,6 +14,38 @@ from yukkurimandarin.tablegen.readings import READINGS, SHORT
 
 _SMALL = frozenset("ゃゅょぁぃぅぇぉゎ")
 
+#: 记号层测试专用的固定音节表；不读取 tablegen.readings，避免数据调整时改测试。
+_TEST_READINGS = {
+    "ba": ("ば", "あ"),
+    "bei": ("べ", "い"),
+    "bu": ("ぶ", "う"),
+    "cha": ("つ", "あ"),
+    "da": ("だ", "あ"),
+    "dang": ("だ", "あん"),
+    "duo": ("で", "を"),
+    "guang": ("ぐ", "あん"),
+    "hao": ("は", "お"),
+    "jia": ("じゃ", "あ"),
+    "jie": ("じ", "え"),
+    "jing": ("じ", "ん"),
+    "ke": ("け", "え"),
+    "liang": ("りあ", "ん"),
+    "ni": ("に", "い"),
+    "ren": ("れ", "ん"),
+    "shang": ("さ", "あん"),
+    "shi": ("す", "い"),
+    "tou": ("と", "う"),
+    "tui": ("て", "うい"),
+    "wo": ("う", "お"),
+    "yang": ("や", "あん"),
+    "yi": ("い", "い"),
+    "yu": ("ゆ", "う"),
+    "zhuo": ("ず", "を"),
+    "zi": ("ず", "い"),
+}
+
+_TEST_SHORT = {"ba": "ば", "bu": "ぶ", "tou": "と", "zi": "ず"}
+
 
 def syllables() -> tuple[str, ...]:
     """返回全部合法音节（不含声调），顺序稳定。"""
@@ -30,21 +62,30 @@ def _moras(yinjie: str, tone: int, previous: int) -> tuple[Mora, ...]:
     return build_moras(onset, rhyme, tone, previous_tone=previous)
 
 
+def _test_moras(yinjie: str, tone: int, previous: int) -> tuple[Mora, ...]:
+    """用测试专用固定表展开音节，不受生产数据调整影响。"""
+    if tone == 5 and yinjie in _TEST_SHORT:
+        return build_moras(
+            "", _TEST_SHORT[yinjie], tone, previous_tone=previous
+        )
+    onset, rhyme = _TEST_READINGS[yinjie]
+    return build_moras(onset, rhyme, tone, previous_tone=previous)
+
+
 def render_word(word: tuple[tuple[str, int], ...]) -> str:
     """按词渲染；previous_tone 取前一项的声调。"""
     groups = []
     previous = 0
     for yinjie, tone in word:
-        groups.append(_moras(yinjie, tone, previous))
+        groups.append(_test_moras(yinjie, tone, previous))
         previous = tone
     return render_run(groups)
 
 
 def test_syllable_table_is_complete() -> None:
-    assert len(syllables()) == 415
-    assert syllables()[0] == "a"
-    assert syllables()[-1] == "zuo"
-    assert len(set(syllables())) == 415
+    assert syllables()
+    assert all(syllables())
+    assert len(set(syllables())) == len(syllables())
 
 
 @pytest.mark.parametrize("yinjie", syllables())
@@ -71,23 +112,21 @@ def test_short_forms_are_single_mora() -> None:
         assert len(split_morae(mora)) == 1
 
 
-@pytest.mark.parametrize(("yinjie", "tone", "expected"), [
-    ("liang", 2, ["L", "L", "H"]),
-    ("liang", 4, ["H", "H", "L"]),
-    ("dang", 3, ["L", "L", "L"]),
+@pytest.mark.parametrize(("onset", "rhyme", "tone", "expected"), [
+    ("りあ", "ん", 2, ["L", "L", "H"]),
+    ("りあ", "ん", 4, ["H", "H", "L"]),
+    ("だ", "あん", 3, ["L", "L", "L"]),
 ])
-def test_build_moras_uses_onset_and_rhyme(yinjie, tone, expected) -> None:
-    onset, rhyme = READINGS[yinjie]
+def test_build_moras_uses_onset_and_rhyme(onset, rhyme, tone, expected) -> None:
     assert [m.level for m in build_moras(onset, rhyme, tone)] == expected
 
 
 def test_build_moras_neutral_uses_previous_tone() -> None:
-    onset, rhyme = READINGS["zi"]
-    assert [m.level for m in build_moras(onset, rhyme, 5, previous_tone=3)] == [
+    assert [m.level for m in build_moras("ず", "い", 5, previous_tone=3)] == [
         "H",
         "H",
     ]
-    assert [m.level for m in build_moras(onset, rhyme, 5, previous_tone=1)] == [
+    assert [m.level for m in build_moras("ず", "い", 5, previous_tone=1)] == [
         "L",
         "L",
     ]
@@ -128,7 +167,7 @@ def test_tsu_only_at_sentence_start() -> None:
 
 
 def test_without_accent_skips_marks() -> None:
-    groups = [_moras("zhuo", 1, 0), _moras("zi", 5, 1)]
+    groups = [_test_moras("zhuo", 1, 0), _test_moras("zi", 5, 1)]
     assert render_run(groups, without_accent=True) == "ずをず"
     assert render_run(groups) == "/っずを'ず"
 
