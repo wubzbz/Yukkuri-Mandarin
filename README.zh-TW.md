@@ -1,7 +1,5 @@
 # 🍊Yukkuri-Mandarin：油庫裡普通話
 
-[简](README.md) | **繁**
-
 [![PyPI - Version](https://img.shields.io/pypi/v/yukkuri-mandarin.svg)](https://pypi.org/project/yukkuri-mandarin)
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -11,6 +9,8 @@
 <img width="1280" height="640" alt="歡迎來到油庫裡普通話！" src="https://github.com/user-attachments/assets/836f84ec-d0ba-4373-93e1-1318e44273dd" />
 
 ---
+
+[简](README.md) | **繁**
 
 [油庫裡普通話](https://pypi.org/project/yukkuri-mandarin/)（Yukkuri-Mandarin）是一個嘗試使用日語的假名（五十音）系統來模擬拼讀現代漢語普通話的 Python 套件。
 
