@@ -35,7 +35,13 @@ def assemble(
     """
     parts = []
     previous_level: Optional[Level] = None
-    for run in doc.runs:
+    converted = [
+        "" if run.kind == "hanzi"
+        else convert_run(doc.run_text(run), run.kind, config)
+        for run in doc.runs
+    ]
+    terminal_flags = _terminal_flags(doc, converted)
+    for index, run in enumerate(doc.runs):
         if run.kind == "hanzi":
             groups = [syllable.moras for syllable in doc.run_syllables(run)]
             parts.append(
@@ -43,14 +49,29 @@ def assemble(
                     groups,
                     without_accent=without_accent,
                     previous_level=previous_level,
+                    terminal=terminal_flags[index],
                 )
             )
             moras = [mora for group in groups for mora in group]
             previous_level = moras[-1].level if moras else None
         else:
-            text = convert_run(doc.run_text(run), run.kind, config)
+            text = converted[index]
             parts.append(text)
             if text:
                 # 保留下来的非汉字（标点、假名、英文等）会打断音高链
                 previous_level = None
     return doc.join(parts)
+
+
+def _terminal_flags(doc: "Document", converted: list[str]) -> list[bool]:
+    """标记每个汉字段之后是否就是句末（没有继续的低音段）。"""
+    flags = [False] * len(doc.runs)
+    continues = False
+    for index in range(len(doc.runs) - 1, -1, -1):
+        if doc.runs[index].kind == "hanzi":
+            flags[index] = not continues
+            continues = True
+        elif converted[index]:
+            # 保留下来的非汉字会重置音高链，后面的汉字段不再与前面连续
+            continues = False
+    return flags

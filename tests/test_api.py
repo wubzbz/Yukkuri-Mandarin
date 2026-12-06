@@ -16,7 +16,7 @@ def test_text_convert_invalid_input():
 
 
 def test_text_convert_basic():
-    assert text_convert("你好") == "にい'は/お"
+    assert text_convert("你好") == "にい'はお"
 
 
 def test_text_convert_without_accent():
@@ -28,7 +28,7 @@ def test_text_convert_yi():
 
 
 def test_text_convert_punctuation():
-    assert text_convert("你好，世界！") == "にい'は/お、す'/いじ'え。"
+    assert text_convert("你好，世界！") == "にい'はお、す'/いじ'え。"
 
 
 def test_text_convert_multiple_runs_continue_phrase():
@@ -37,12 +37,12 @@ def test_text_convert_multiple_runs_continue_phrase():
 
 
 def test_text_convert_kept_punctuation_restarts():
-    assert text_convert("好，好") == "'は/お、'は/お"
+    assert text_convert("好，好") == "'はお、'はお"
 
 
 def test_pinyin_convert_cut_resets_phrase():
     assert pinyin_convert("bad3 ma5", error="@") == "@'ま"
-    assert pinyin_convert("ma3 bad3 ma5", error="@") == "'ま/あ@'ま"
+    assert pinyin_convert("ma3 bad3 ma5", error="@") == "'まあ@'ま"
 
 
 def test_pinyin_convert_keep_without_tone():
@@ -54,7 +54,7 @@ def test_pinyin_convert_keep_without_tone():
     ("椅子", "'い/いず"),
     ("石头", "すい'と"),
     ("北京", "'べ/いじん"),
-    ("你好", "にい'は/お"),
+    ("你好", "にい'はお"),
     ("好人", "'は/お/れん"),
     ("养鱼", "'や/あ/ん/ゆう"),
     ("大家", "だ'/あじゃあ"),

@@ -102,11 +102,11 @@ def test_build_moras_empty() -> None:
     ("椅子", (("yi", 3), ("zi", 5)), "'い/いず"),
     ("石头", (("shi", 2), ("tou", 5)), "すい'と"),
     ("北京", (("bei", 3), ("jing", 1)), "'べ/いじん"),
-    ("你好", (("ni", 2), ("hao", 3)), "にい'は/お"),
+    ("你好", (("ni", 2), ("hao", 3)), "にい'はお"),
     ("好人", (("hao", 3), ("ren", 2)), "'は/お/れん"),
     ("养鱼", (("yang", 3), ("yu", 2)), "'や/あ/ん/ゆう"),
     ("差不多", (("cha", 4), ("bu", 5), ("duo", 1)), "つ'あ/ぶでを"),
-    ("爸爸", (("ba", 4), ("ba", 5)), "ば'あ/ば"),
+    ("爸爸", (("ba", 4), ("ba", 5)), "ば'あば"),
     ("大家", (("da", 4), ("jia", 1)), "だ'/あじゃあ"),
     ("良", (("liang", 2),), "'り/あん"),
     ("亮", (("liang", 4),), "/っりあ'ん"),
@@ -134,11 +134,35 @@ def test_without_accent_skips_marks() -> None:
 
 
 def test_final_low_run_uses_slash_and_final_fall_uses_apostrophe() -> None:
-    # 句末的连续低音靠 / 压低，不是「高 → 低」
+    # 句末三拍以上的连续低音仍靠 / 压低，不是「高 → 低」
     assert render_word((("tui", 1), ("guang", 3))) == "/ってうい'ぐ/あ/ん"
     # 句末真正的下降才用 '
     assert render_word((("shang", 4), ("ke", 4))) == "さ'あ/んけ'え"
     assert render_word((("liang", 4),)) == "/っりあ'ん"
+
+
+def test_terminal_two_beat_low_run_omits_last_slash() -> None:
+    # H'L/L -> H'LL：句末低音只有两拍时，末拍不再补 /
+    assert render_word((("dang", 4),)) == "だ'あん"
+    assert render_word((("tui", 4),)) == "て'うい"
+    # 句首、句末都是两拍低音
+    assert render_word((("hao", 3),)) == "'はお"
+
+
+def test_terminal_two_beat_low_run_keeps_slash_when_followed_by_high() -> None:
+    # 不是句末：后面的高音仍需要 / 来抬高
+    assert render_word((("shi", 4), ("ren", 2))) == "す'い/れん"
+
+
+def test_terminal_flag_controls_two_beat_low_run() -> None:
+    groups = [build_moras("だ", "あん", 4)]
+    assert render_run(groups) == "だ'あん"
+    assert render_run(groups, terminal=False) == "だ'あ/ん"
+
+
+def test_cross_run_low_continuation_keeps_slash() -> None:
+    groups = [build_moras("か", "", 3)]
+    assert render_run(groups, previous_level="L") == "/か"
 
 
 def test_low_runs_are_padded_everywhere() -> None:
