@@ -7,14 +7,17 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class PinyinEntry:
-    """一条拼音数据。
+    """一个音节的读法：声部 + 韵部 + 可选的轻声短读。
 
     不变量：
         - ``yinjie`` 为非空音节（不含声调），如 "ni"；
-        - ``tone`` 为三位声调序列，字符取自 0–5，且中间位不为 0；
-        - ``hiragana`` 为对应的假名拟音，可含音声记号。
+        - ``onset`` / ``rhyme`` 为非空假名串；
+        - ``short`` 是轻声压成一拍时的读法，可以为空（表示没有短读形）；
+        - 不含声调，也不含音声记号——声调映射与记号合成固定在代码里，
+          不通过数据库暴露给用户。
     """
 
     yinjie: str
-    tone: str
-    hiragana: str
+    onset: str
+    rhyme: str
+    short: str = ""

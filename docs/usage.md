@@ -1,7 +1,7 @@
 # 油库里普通话功能详解
 
 > [!NOTE]
-> 本文档适用于 **2.0** 版以上。旧版文档见 [archive/1.0/usage.md](archive/1.0/usage.md)。
+> 本文档适用于 **3.0** 版以上。参见 [旧版文档导航](archive/README.md)。
 
 ## 0. 目录
 
@@ -9,6 +9,7 @@
 - [拼音转换](#2-拼音转换)
 - [批量转换与性能](#3-批量转换与性能)
 - [从 1.0 迁移](#4-从-10-迁移)
+- [从 2.0 迁移](#5-从-20-迁移)
 
 > [!IMPORTANT]
 > 油库里普通话的 PyPI 项目名是 `yukkuri-mandarin`，在 `pip install` 时请使用这个名称；
@@ -30,7 +31,7 @@ print(result)
 输出类似于：
 
 ```text
-/ようく'う/りい'ぷ/うとんふ'あ。
+ようく'う/りい'ぷ/うとんふ'あ。
 ```
 
 复制输出的内容，将其粘贴到支持[音声记号](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/phonology.md#3-什么是音声记号)的油库里语音生成器中，即可生成中文油库里语音。
@@ -113,7 +114,7 @@ def text_convert(
 
 #### `without_accent`：是否去除音声记号（布尔）
 
-设置为 `True` 时，生成的汉字段会去掉音声记号；`keep` 模式保留下来的原文（例如 `a_b`、片假名）不会被改动。
+设置为 `True` 时只将汉字转换为假名，不添加音声记号。`keep` 模式保留下来的原文（例如 `a_b`、片假名）不会被改动。
 
 ```python
 import yukkurimandarin as ym
@@ -128,8 +129,8 @@ print("不含音声记号：", result2)
 您可以通过上面这个示例进行试验，结果应该类似于：
 
 ```text
-含音声记号： 'に/いが'ん、/っまあ?/っあいよお。
-不含音声记号： にいがん、っまあ?っあいよお。
+含音声记号： 'に/いが'ん、'ま?/っあいよお。
+不含音声记号： にいがん、ま?あいよお。
 ```
 
 #### `config`：转换配置（`Config`）
@@ -148,7 +149,7 @@ config = Config(database="my_database.db")
 print(text_convert("两块钱一斤。", config=config))
 ```
 
-自定义库在转换路径中默认**只读**打开；如果它还是旧版 schema，会先自动迁移一次（需要写权限），然后继续只读。内置库始终只读，不能覆盖。
+自定义库在转换路径中默认**只读**打开。旧版（schema v2 及更早）数据库不再支持，参见[数据库管理](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/database-mngr.md)。
 
 需要派生配置时用 `dataclasses.replace`：
 
@@ -284,7 +285,7 @@ print(result)
 在这个例子中，输入的拼音序列存在两个问题：第四个拼音“ha”未标注声调，且逗号和拼音“ji1”之间没有用空格分开。输出的结果应类似：
 
 ```text
-/っやあはあはあ@/っはあ@たあん/らいろお。
+/っやあはあはあ@/っはあ@/ったあん'/らい'ろ/お。
 ```
 
 可见，出错的部分出现了我们指定的符号`@`。通过这种方式，您可以快速排除潜在的问题。
@@ -352,3 +353,11 @@ API 变化速查表：
 | `DatabaseManager` | `PinyinRepository`（见[数据库管理](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/database-mngr.md)） |
 
 完整的旧版文档保存在 [archive/1.0/](archive/1.0/)。
+
+## 5. 从 2.0 迁移
+
+公共 API 签名不变；主要变化在数据库：
+
+- schema 升到 v3，一个音节一行，共有 `音节/声/韵/短读` 四列；
+- 旧版（v2 及更早）数据库不支持迁移，打开会报错；请从内置库复制，或用 `python -m yukkurimandarin.tools.build_db` 重新生成新版数据库后修改m(__)m；
+- `without_accent` 现在直接跳过记号步骤，输出里不会再有多余的 `っ`。

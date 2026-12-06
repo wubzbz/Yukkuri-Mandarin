@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
-from .db import PinyinRepository, SchemaError
-from .phonology.pinyin import build_serial
+from .db import PinyinRepository
+from .mora import Mora
+from .phonology.notation import build_moras, render_run
 from .phonology.sandhi import apply as apply_sandhi
-from .pipeline import assemble, fill_kana, fill_pinyin, finalize, normalize_text
+from .pipeline import assemble, fill_moras, fill_pinyin, normalize_text
 from .segments import Document
 from .settings import DEFAULT_CONFIG, Config
 
@@ -64,19 +65,15 @@ class Converter:
     def repository(self) -> PinyinRepository:
         """拼音数据库仓储；首次访问时打开。
 
-        内置库始终只读；自定义库优先只读打开，若 schema 落后则先迁移一次。
+        内置库始终只读；自定义库也优先只读打开。旧版（schema v2 及更早）数据库
+        不再支持，会直接抛出 ``SchemaError``。
         """
         if self._repository is None:
             path = self._config.database
             if path is None:
                 self._repository = PinyinRepository.open()
             else:
-                try:
-                    self._repository = PinyinRepository.open(path, readonly=True)
-                except SchemaError:
-                    with PinyinRepository.open(path):
-                        pass
-                    self._repository = PinyinRepository.open(path, readonly=True)
+                self._repository = PinyinRepository.open(path, readonly=True)
         return self._repository
 
     def close(self) -> None:
@@ -96,7 +93,7 @@ class Converter:
 
         Args:
             sentence: 输入的句子。
-            without_accent: 是否去除音声记号。
+            without_accent: 是否跳过音声记号（只输出假名）。
 
         Returns:
             转换后的句子。
@@ -112,13 +109,12 @@ class Converter:
         if any(run.kind == "hanzi" for run in document.runs):
             document = fill_pinyin(document, self.tokenizer)
             document = apply_sandhi(document)
-            document = fill_kana(document, self.repository)
-        result = assemble(
+            document = fill_moras(document, self.repository)
+        return assemble(
             document,
             self._config.non_hanzi,
             without_accent=without_accent,
         )
-        return result
 
     def pinyin_convert(
         self,
@@ -133,7 +129,7 @@ class Converter:
             sentence: 以空格分隔的拼音，音节末尾带 0–5 的声调数字
                 （0 视作轻声）。
             error: 查询无结果时的返回值；传 ``"keep"`` 时保留原音节。
-            without_accent: 是否去除音声记号。
+            without_accent: 是否跳过音声记号（只输出假名）。
 
         Returns:
             转换后的句子。
@@ -144,21 +140,74 @@ class Converter:
         _check_sentence(sentence)
         if not sentence:
             return ""
-        serial = build_serial(_parse_pinyin_tokens(sentence))
-        entries = self.repository.get_many(
-            [(syllable, tones) for syllable, tones in serial]
-        )
-        parts = []
-        for (syllable, tones), entry in zip(serial, entries):
-            if tones[1] == "0":
-                parts.append(_PUNCTUATION.get(syllable, error))
-            elif entry is not None:
-                parts.append(entry.hiragana)
-            elif error == "keep":
-                parts.append(syllable)
+        parts: List[str] = []
+        run: List[Tuple[str, int]] = []
+        for syllable, tone in _parse_pinyin_tokens(sentence):
+            if tone == 0:
+                parts.append(
+                    _render_pinyin_run(run, self.repository, error, without_accent)
+                )
+                run = []
+                fallback = syllable if error == "keep" else error
+                parts.append(_PUNCTUATION.get(syllable, fallback))
             else:
-                parts.append(error)
-        return finalize("".join(parts), without_accent=without_accent)
+                run.append((syllable, tone))
+        parts.append(_render_pinyin_run(run, self.repository, error, without_accent))
+        return "".join(parts)
+
+
+def _render_pinyin_run(
+    tokens: Sequence[Tuple[str, int]],
+    repository: PinyinRepository,
+    error: str,
+    without_accent: bool,
+) -> str:
+    """渲染一个句切内的拼音 token；查不到的音节会切断句切。"""
+    if not tokens:
+        return ""
+    entries = repository.get_many([syllable for syllable, _ in tokens])
+    if len(entries) != len(tokens):
+        raise ValueError(
+            f"批量查询结果数量不一致：{len(entries)} != {len(tokens)}。"
+        )
+    groups: List[Tuple[Mora, ...]] = []
+    parts: List[str] = []
+    previous = 0
+    previous_level = None
+
+    def flush() -> None:
+        nonlocal groups, previous, previous_level
+        if groups:
+            parts.append(
+                render_run(
+                    groups,
+                    without_accent=without_accent,
+                    previous_level=previous_level,
+                )
+            )
+            moras = [mora for group in groups for mora in group]
+            previous_level = moras[-1].level if moras else None
+        groups = []
+        previous = 0
+
+    for (syllable, tone), entry in zip(tokens, entries):
+        if entry is None:
+            flush()
+            parts.append(syllable if error == "keep" else error)
+            previous_level = None
+            continue
+        short = entry.short if tone == 5 else ""
+        if short:
+            groups.append(build_moras("", short, tone, previous_tone=previous))
+        else:
+            groups.append(
+                build_moras(
+                    entry.onset, entry.rhyme, tone, previous_tone=previous
+                )
+            )
+        previous = tone
+    flush()
+    return "".join(parts)
 
 
 def text_convert(
@@ -172,7 +221,7 @@ def text_convert(
 
     Args:
         sentence: 输入的句子。
-        without_accent: 是否去除音声记号。
+        without_accent: 是否跳过音声记号（只输出假名）。
         config: 转换配置。
         tokenizer: jieba 分词器；None 时使用默认分词器。
 
@@ -195,7 +244,7 @@ def pinyin_convert(
     Args:
         sentence: 以空格分隔的拼音。
         error: 查询无结果时的返回值。
-        without_accent: 是否去除音声记号。
+        without_accent: 是否跳过音声记号（只输出假名）。
         config: 转换配置。
 
     Returns:
@@ -207,9 +256,9 @@ def pinyin_convert(
         )
 
 
-def _parse_pinyin_tokens(sentence: str) -> list[tuple[str, int]]:
+def _parse_pinyin_tokens(sentence: str) -> List[Tuple[str, int]]:
     """把拼音输入拆成 (音节, 声调)；无调数字的片段视为标点（声调 0）。"""
-    tokens: list[tuple[str, int]] = []
+    tokens: List[Tuple[str, int]] = []
     for token in sentence.split():
         if token and token[-1] in "012345":
             tone = int(token[-1])

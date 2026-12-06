@@ -10,7 +10,7 @@ from typing import Sequence
 
 from .models import PinyinEntry
 
-_HEADERS = ("音节", "声调", "平假名")
+_HEADERS = ("音节", "声", "韵", "短读")
 _GAP = "  "
 
 
@@ -23,7 +23,10 @@ def format_table(entries: Sequence[PinyinEntry]) -> str:
     Returns:
         可直接 ``print`` 的字符串；全宽字符按两列宽度计算。
     """
-    rows = [[entry.yinjie, entry.tone, entry.hiragana] for entry in entries]
+    rows = [
+        [entry.yinjie, entry.onset, entry.rhyme, entry.short]
+        for entry in entries
+    ]
     widths = [
         max([_display_width(header)] + [_display_width(row[column]) for row in rows])
         for column, header in enumerate(_HEADERS)

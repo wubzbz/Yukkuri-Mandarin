@@ -1,16 +1,17 @@
-"""按全局规则生成假名拟音。
+"""默认音节表（声/韵）与轻声短读表。
 
-本模块只负责「从规则生成」，用于构建音节表；**运行时一律查数据库**，
-不会调用这里的规则。
+:data:`READINGS` 是 415 个音节的默认读法（声部、韵部），:data:`SHORT` 是
+轻声可以压成一拍时的默认短读。两者都是内置数据库的数据源；运行时一律
+查库，用户可以在数据库里改声/韵和短读。
 
-注意：随包发行的 ``yinjie_database.db`` 可能包含人工修改，未必与这里生成
-的结果一致。不要假设 ``render_hiragana`` 能复现发行库的内容。
+声调 → H/L 在 :mod:`yukkurimandarin.phonology.pinyin`，音声记号合成在
+:mod:`yukkurimandarin.phonology.notation`。
 """
 
 from __future__ import annotations
 
-# 汉语音节——平假名对应关系（首拍、次拍）
-_SYLLABLES: dict[str, tuple[str, str]] = {
+#: 音节 → (声部, 韵部) 假名串
+READINGS: dict[str, tuple[str, str]] = {
     "a": ("あ", "あ"),
     "ai": ("あ", "い"),
     "an": ("あ", "ん"),
@@ -429,69 +430,17 @@ _SYLLABLES: dict[str, tuple[str, str]] = {
 }
 
 
-def syllables() -> tuple[str, ...]:
-    """返回全部合法音节（不含声调）。
-
-    Returns:
-        顺序稳定的音节元组，可直接用于生成整张音节表。
-    """
-    return tuple(_SYLLABLES)
-
-
-def render_hiragana(yinjie: str, tone: str, *, without_accent: bool = False) -> str:
-    """按全局规则生成一个音节的假名拟音。
-
-    Args:
-        yinjie: 音节（不含声调）。
-        tone: 三位声调序列，字符取自 0–5，中间位不能是 0。
-        without_accent: 是否去掉音声记号。
-
-    Returns:
-        对应的假名拟音；未知音节返回空串。
-
-    Raises:
-        ValueError: yinjie 不是字符串，或 tone 不是合法的三位声调序列。
-    """
-    if not isinstance(yinjie, str):
-        raise ValueError("参数类型错误！必须是字符串。")
-    if not isinstance(tone, str) or len(tone) != 3:
-        raise ValueError(f"声调必须是3位数字组成的字符串: {tone}.")
-    last_tone, this_tone, next_tone = tone
-    if (
-        last_tone not in "012345"
-        or this_tone not in "12345"
-        or next_tone not in "012345"
-    ):
-        raise ValueError(f"声调格式错误: {tone}.")
-    gana = _SYLLABLES.get(yinjie)
-    if not gana:
-        return ""
-    if without_accent:
-        return f"{gana[0]}{gana[1]}"
-    return _apply_accent(gana, last_tone, this_tone, next_tone)
-
-
-def _apply_accent(
-    gana: tuple[str, str], last_tone: str, this_tone: str, next_tone: str
-) -> str:
-    """根据前、本、后三字的声调给假名加上音声记号。"""
-    first, second = gana
-    if this_tone in "15":
-        if last_tone == "0":
-            return f"/っ{first}{second}"
-        return f"{first}{second}"
-    if this_tone == "2":
-        return f"/{first}{second}"
-    if this_tone == "3":
-        if last_tone == "4":
-            if next_tone in "03":
-                return f"{first}{second}"
-            return f"{first}/{second}"
-        if next_tone == "3":
-            return f"'{first}{second}"
-        return f"'{first}/{second}"
-    if next_tone in "023":
-        return f"{first}'{second}"
-    if last_tone == "0":
-        return f"{first}'/{second}"
-    return f"{first}/{second}"
+#: 短轻声的一拍形。只有出现在这张表里的音节，轻声时才削成一拍。
+SHORT: dict[str, str] = {
+    # 虚词
+    "a": "あ", "ba": "ば", "bei": "べ", "bo": "ぼ",
+    "bu": "ぶ", "de": "で", "e": "え", "ge": "げ",
+    "la": "ら", "le": "れ", "lei": "れ", "li": "り",
+    "ma": "ま", "me": "め", "ne": "ね", "ya": "や",
+    "yi": "い", "zhe": "ぜ", "zi": "ず",
+    # 名词后缀 / 词内轻声
+    "da": "だ", "di": "でぃ", "duo": "ど", "er": "え",
+    "fu": "ふ", "gu": "ぐ", "huo": "ほ", "jia": "じゃ",
+    "po": "ぽ", "shi": "す", "si": "す", "suo": "そ",
+    "tou": "と", "wa": "わ", "xi": "し",
+}

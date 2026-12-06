@@ -12,8 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, Optional, Union
 
-from .errors import DatabaseUnavailableError, SchemaError
-from .schema import SCHEMA_VERSION, migrate
+from .errors import DatabaseUnavailableError
+from .schema import check_version, migrate
 
 #: 随包分发的只读数据库
 BUNDLED_DB_PATH = Path(__file__).parent.parent / "data" / "yinjie_database.db"
@@ -90,13 +90,10 @@ def _initialize(conn: sqlite3.Connection, readonly: bool) -> None:
     conn.row_factory = sqlite3.Row
     conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
     if readonly:
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version != SCHEMA_VERSION:
-            raise SchemaError(
-                f"数据库版本 {version} 与当前代码的版本 {SCHEMA_VERSION} 不一致。"
-            )
+        check_version(conn)
     else:
-        # 不强制 WAL：自定义库保持原有日志模式，避免只读打开产生 -wal/-shm
+        # 不强制 WAL：自定义库保持原有日志模式。
+        # 注意：只读打开 WAL 模式的库时，SQLite 仍可能创建 -wal/-shm。
         migrate(conn)
         conn.commit()
 

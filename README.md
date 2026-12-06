@@ -10,6 +10,8 @@
 
 ---
 
+[**简**](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/README.md) | [繁](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/README.zh-TW.md)
+
 [油库里普通话](https://pypi.org/project/yukkuri-mandarin/)（Yukkuri-Mandarin）是一个尝试使用日语的假名（五十音）系统来模拟拼读现代汉语普通话的Python包。
 
 “伪中国语”（偽中国語 / ぎちゅうごくご）是一种基于日语逻辑，但不使用日语中的假名，仅通过汉字来构建句子的语言游戏形式。反过来，仅使用日语假名来拼读普通话发音形成的“句子”或可称之为“伪日本语”。例如“油库里普通话”，使用平假名模拟其**音节**将是“よう　くう　りい　ぷう　とん　ふあ”。同时，基于日语高低音模式模拟普通话**声调**，得到类似“ <ins>よ</ins>/̅う̅く̅\\<ins>うりいぷう</ins>/̅と̅ん̅ふ̅\\<ins>あ</ins>”的结果。
@@ -128,30 +130,17 @@ A: 请在[issue](https://github.com/wubzbz/Yukkuri-Mandarin/issues)板块提出�
 
 ## 更新日志
 
-### 2.0.0（重大更新）
+### 3.0.0 （重大更新）
 
-> [!NOTE]
-> 1.0版用户敬请查看：[迁移指南](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/usage.md#4-从-10-迁移)。
+> [!WARNING]
+> **破坏性更新**：采用了更简洁的数据库结构与更合理的音声记号规则，与旧版本**不兼容**。
+> （见[数据库管理](./docs/database-mngr.md)）
 
-- ⚠️ 包结构重组为 `api` / `chars` / `segments` / `settings` / `db` / `phonology` /
-  `pipeline` / `tablegen` / `tools`；1.0 的 `core`、`*_process`、
-  `database` / `database_mngr`、`generate_*` 等模块全部移除。
-- ⚠️ 公共 API 改为 `Config` + `Converter`：配置不可变，数据库路径收进 `Config`；
-  `Converter` 懒加载并复用连接与分词器，顶层 `text_convert` / `pinyin_convert`
-  改为关键字参数。
-- ⚠️ 数据库层改为 `PinyinRepository`：schema v1（`(yinjie, tone)` 复合主键、
-  去掉 id、WITHOUT ROWID），内置库强制只读，旧库自动迁移。
-- 新增表格导入导出（`read_table` / `write_table`、`fill_csv` / `fill_xlsx`）
-  与 `tools.build_db` 重建工具。
-- 完善“一”的变调：去声前阳平，阴平/阳平/上声前去声；重叠动词中间读轻声，
-  并排除“一步一步”“一年一年”“一百一百”等数词/量词重叠；多位数与数字串
-  按惯例处理。
-- 按“亿 / 万 / 个”分级重写整数读法，修正跨级零：
-  `900005000` → `九亿零五千`，`100500000` → `一亿零五十万`。
-- `pinyin_convert` 输入中的 `0` 视作轻声 5；`error="keep"` 保留原音节。
-- `without_accent` 只清理生成的汉字段，`keep` 模式保留的原文不再被改写。
-- 补充 `DatabaseUnavailableError` 等数据库异常层级，sqlite3 原生异常
-  统一包装后抛出。
+- ⚠️ 数据库改为按音节存「声/韵/轻声短读」三部分。声调映射与音声记号由代码按一套固定的
+  规则生成，不再通过数据库暴露给用户。
+- ⚠️ 旧版数据库 schema（v2 及更早）不再支持。
+- 🆕 **优化了轻声读法。** 轻声支持短读，从数据库读取，可像普通音节一样编辑。
+- 🆕 **无需您劳神，音声记号自动合成！** 现在以拍为单位自动标示高低音，更精细、更准确、更友好！
 
 查看[更新历史](./docs/CHANGELOG.md)。
 

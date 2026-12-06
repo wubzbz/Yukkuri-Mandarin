@@ -1,6 +1,12 @@
 import pytest
 
-from yukkurimandarin.phonology.pinyin import build_serial, split_tone, to_syllables
+from yukkurimandarin.mora import Level
+from yukkurimandarin.phonology.pinyin import (
+    neutral_level,
+    split_tone,
+    to_syllables,
+    tone_levels,
+)
 
 
 @pytest.mark.parametrize("words, expected", [
@@ -35,11 +41,40 @@ def test_split_tone_invalid(pinyin):
         split_tone(pinyin)
 
 
-@pytest.mark.parametrize("syllables, expected", [
-    ([], []),
-    ([("a", 1)], [("a", "010")]),
-    ([("ni", 3), ("hao", 3)], [("ni", "033"), ("hao", "330")]),
-    ([("yi", 2), ("ge", 5)], [("yi", "025"), ("ge", "250")]),
+@pytest.mark.parametrize(("tone", "onset", "rhyme", "expected"), [
+    (1, 1, 1, ("H", "H")),
+    (1, 2, 1, ("H", "H", "H")),
+    (2, 1, 1, ("L", "H")),
+    (2, 2, 1, ("L", "L", "H")),
+    (2, 1, 2, ("L", "H", "H")),
+    (3, 2, 2, ("L", "L", "L", "L")),
+    (4, 1, 1, ("H", "L")),
+    (4, 2, 1, ("H", "H", "L")),
+    (4, 1, 2, ("H", "L", "L")),
 ])
-def test_build_serial(syllables, expected):
-    assert build_serial(syllables) == expected
+def test_tone_levels(tone, onset, rhyme, expected):
+    assert tone_levels(tone, onset, rhyme) == expected
+
+
+def test_neutral_levels():
+    assert tone_levels(5, 1, 1, neutral="H") == ("H", "H")
+    assert tone_levels(5, 1, 1, neutral="L") == ("L", "L")
+    assert tone_levels(5, 0, 1, neutral="H") == ("H",)
+    assert tone_levels(5, 0, 0) == ()
+
+
+def test_tone_levels_rejects_bad_tone():
+    with pytest.raises(ValueError, match="声调必须是 1–5"):
+        tone_levels(0, 1, 1)
+
+
+@pytest.mark.parametrize(("previous", "expected"), [
+    (0, "L"),
+    (1, "L"),
+    (2, "L"),
+    (3, "H"),
+    (4, "L"),
+    (5, "L"),
+])
+def test_neutral_level(previous: int, expected: Level) -> None:
+    assert neutral_level(previous) == expected

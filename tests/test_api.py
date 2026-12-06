@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from yukkurimandarin import Config, Converter, NonHanziModes, pinyin_convert, text_convert
-from yukkurimandarin.db import PinyinEntry, PinyinRepository
+from yukkurimandarin.db import PinyinEntry, PinyinRepository, SchemaError
 
 
 def test_text_convert_empty():
@@ -16,7 +16,7 @@ def test_text_convert_invalid_input():
 
 
 def test_text_convert_basic():
-    assert text_convert("你好") == "/にい'は/お"
+    assert text_convert("你好") == "にい'は/お"
 
 
 def test_text_convert_without_accent():
@@ -28,7 +28,56 @@ def test_text_convert_yi():
 
 
 def test_text_convert_punctuation():
-    assert text_convert("你好，世界！") == "/にい'は/お、す'/いじ'え。"
+    assert text_convert("你好，世界！") == "にい'は/お、す'/いじ'え。"
+
+
+def test_text_convert_multiple_runs_continue_phrase():
+    # 空格被忽略；两个汉字 run 应连成同一条低音链，而不是各自重新起句
+    assert text_convert("好 好") == "'は/お/は/お"
+
+
+def test_text_convert_kept_punctuation_restarts():
+    assert text_convert("好，好") == "'は/お、'は/お"
+
+
+def test_pinyin_convert_cut_resets_phrase():
+    assert pinyin_convert("bad3 ma5", error="@") == "@'ま"
+    assert pinyin_convert("ma3 bad3 ma5", error="@") == "'ま/あ@'ま"
+
+
+def test_pinyin_convert_keep_without_tone():
+    assert pinyin_convert("ha", error="keep") == "ha"
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("桌子", "/っずを'ず"),
+    ("椅子", "'い/いず"),
+    ("石头", "すい'と"),
+    ("北京", "'べ/いじいん"),
+    ("你好", "にい'は/お"),
+    ("好人", "'は/お/れん"),
+    ("养鱼", "'や/あ/ん/ゆう"),
+    ("大家", "だ'/あじゃあ"),
+    ("差不多", "つ'あ/ぶでを"),
+])
+def test_text_convert_examples(text, expected):
+    # 端到端：内置数据库 + 短读 + 记号合成
+    assert text_convert(text) == expected
+
+
+def test_short_form_comes_from_database(tmp_path):
+    path = tmp_path / "db.db"
+    PinyinRepository.create(path, [
+        PinyinEntry("zhuo", "ず", "を"),
+        PinyinEntry("zi", "ず", "い"),
+    ])
+    config = Config(database=path)
+    # 没有短读：子 读两拍
+    assert text_convert("桌子", config=config) == "/っずを'ず/い"
+    with PinyinRepository.open(path) as repo:
+        repo.upsert(PinyinEntry("zi", "ず", "い", "ず"))
+    # 补上短读后压成一拍
+    assert text_convert("桌子", config=config) == "/っずを'ず"
 
 
 def test_pinyin_convert():
@@ -52,10 +101,23 @@ def test_converter_reuse():
 
 def test_converter_custom_database(tmp_path):
     path = tmp_path / "mine.db"
-    # 变调后“你好”的 serial 是 ni 023 / hao 230
-    PinyinRepository.create(path, [PinyinEntry("ni", "023", "にい")])
-    config = Config(database=path)
-    assert text_convert("你好", config=config) == "にい"
+    PinyinRepository.create(path, [PinyinEntry("ni", "に", "い")])
+    assert text_convert("你好", config=Config(database=path)) == "にい"
+
+
+def test_converter_rejects_legacy_database(tmp_path):
+    path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE pinyin_data ("
+        "yinjie TEXT NOT NULL, tone TEXT NOT NULL, hiragana TEXT NOT NULL)"
+    )
+    conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+    conn.close()
+
+    with pytest.raises(SchemaError, match="旧版拼音数据库"):
+        text_convert("你好", config=Config(database=path))
 
 
 def test_default_tokenizer_is_cached(monkeypatch):
@@ -96,43 +158,24 @@ def test_text_convert_non_hanzi_skips_resources(monkeypatch, tmp_path):
 
 def test_pinyin_convert_zero_tone_is_neutral(tmp_path):
     path = tmp_path / "db.db"
-    PinyinRepository.create(path, [PinyinEntry("ma", "050", "ま")])
-    config = Config(database=path)
-    assert pinyin_convert("ma0", config=config) == "ま"
+    PinyinRepository.create(path, [PinyinEntry("ma", "ま", "あ", "ま")])
+    # ma 的短读是「ま」，轻声时压成一拍；句首轻声读低
+    assert pinyin_convert("ma0", config=Config(database=path)) == "'ま"
 
 
 def test_pinyin_convert_keep_error(tmp_path):
     path = tmp_path / "db.db"
     PinyinRepository.create(path, [])
-    config = Config(database=path)
-    assert pinyin_convert("bad1", error="keep", config=config) == "bad"
+    assert pinyin_convert("bad1", error="keep", config=Config(database=path)) == "bad"
 
 
-def test_converter_migrates_legacy_database(tmp_path):
-    path = tmp_path / "legacy.db"
-    conn = sqlite3.connect(path)
-    conn.execute(
-        "CREATE TABLE pinyin_data ("
-        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "yinjie TEXT NOT NULL, tone TEXT NOT NULL, hiragana TEXT NOT NULL, "
-        "UNIQUE (yinjie, tone) ON CONFLICT REPLACE)"
+def test_pinyin_convert_unknown_syllable_splits_run(tmp_path):
+    path = tmp_path / "db.db"
+    PinyinRepository.create(path, [PinyinEntry("ni", "に", "い")])
+    result = pinyin_convert(
+        "ni3 bad1 ni3", error="@", config=Config(database=path)
     )
-    conn.execute("INSERT INTO pinyin_data (yinjie, tone, hiragana) VALUES ('ni', '023', 'にい')")
-    conn.commit()
-    conn.close()
-
-    config = Config(database=path)
-    assert text_convert("你好", config=config) == "にい"
-
-    conn = sqlite3.connect(path)
-    try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
-        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "delete"
-    finally:
-        conn.close()
-    assert not [
-        p for p in path.parent.iterdir() if p.name.endswith(("-wal", "-shm"))
-    ]
+    assert result == "'に/い@'に/い"
 
 
 def test_without_accent_preserves_kept_text():

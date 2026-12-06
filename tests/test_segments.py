@@ -2,6 +2,7 @@ import dataclasses
 
 import pytest
 
+from yukkurimandarin.mora import Mora
 from yukkurimandarin.segments import Document, Run, Syllable
 
 
@@ -39,11 +40,12 @@ def test_syllables_only_for_hanzi():
 
 def test_with_syllables():
     doc = Document.from_text("你好")
+    mora = Mora("X", "H")
     filled = doc.with_syllables(
-        [dataclasses.replace(syllable, kana="X") for syllable in doc.syllables]
+        [dataclasses.replace(syllable, moras=(mora,)) for syllable in doc.syllables]
     )
-    assert [syllable.kana for syllable in filled.syllables] == ["X", "X"]
-    assert [syllable.kana for syllable in doc.syllables] == ["", ""]
+    assert [syllable.moras for syllable in filled.syllables] == [(mora,), (mora,)]
+    assert [syllable.moras for syllable in doc.syllables] == [(), ()]
 
 
 def test_with_syllables_rejects_wrong_length():

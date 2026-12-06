@@ -6,6 +6,6 @@ exclude =
     __pycache__,
     build,
     dist,
-    yukkurimandarin-bak
+    *bak,
 max-line-length = 127
 max-complexity = 10

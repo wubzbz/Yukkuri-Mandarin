@@ -1,6 +1,6 @@
 [project]
 name = "yukkuri-mandarin"
-version = "2.0.0"
+version = "3.0.0"
 description = "将汉语转换为“伪日本语”."
 keywords = ["mandarin", "普通话", "hiragana", "平仮名"]
 authors = [
@@ -12,7 +12,7 @@ readme = "README.md"
 requires-python = ">=3.9,<4"
 dependencies = ["pypinyin>=0.54.0"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Natural Language :: Chinese (Simplified)",
     "Natural Language :: Chinese (Traditional)",
     "Natural Language :: Japanese",

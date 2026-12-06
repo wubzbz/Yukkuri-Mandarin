@@ -1,4 +1,8 @@
-"""数据库结构与迁移。"""
+"""数据库结构与版本。
+
+schema v3 存每个音节的声/韵读法和可选的轻声短读；声调映射与音声记号由
+代码固定生成。更早的 schema（v2 及以前）不再支持，也不提供迁移。
+"""
 
 from __future__ import annotations
 
@@ -7,22 +11,34 @@ import sqlite3
 from .errors import SchemaError
 
 #: 当前代码使用的 schema 版本，写入 ``PRAGMA user_version``
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS pinyin_data (
-    yinjie   TEXT NOT NULL,
-    tone     TEXT NOT NULL CHECK (length(tone) = 3),
-    hiragana TEXT NOT NULL,
-    PRIMARY KEY (yinjie, tone)
+    yinjie TEXT NOT NULL,
+    onset  TEXT NOT NULL,
+    rhyme  TEXT NOT NULL,
+    short  TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (yinjie)
 ) WITHOUT ROWID
 """
+
+_LEGACY_MESSAGE = (
+    "旧版拼音数据库（schema v2 及更早）不再支持：数据库现在只存声/韵/短读，"
+    "声调映射由代码固定。请用 "
+    "`python -m yukkurimandarin.tools.build_db <路径>` 重新生成数据库。"
+)
+
+_EMPTY_MESSAGE = "数据库为空，请用可写方式打开以创建表，或先用 build_db 生成。"
+
+#: v3 表必须包含的列（允许将来增加列）
+_REQUIRED_COLUMNS = ("yinjie", "onset", "rhyme", "short")
 
 
 def create_schema(conn: sqlite3.Connection) -> None:
     """创建当前版本的表结构。
 
-    表以 ``(yinjie, tone)`` 为复合主键（WITHOUT ROWID），不再有 id 列。
+    表以 ``yinjie`` 为主键（WITHOUT ROWID），每个音节一行声/韵/短读。
 
     Args:
         conn: 可写连接。
@@ -34,81 +50,60 @@ def create_schema(conn: sqlite3.Connection) -> None:
 def migrate(conn: sqlite3.Connection) -> None:
     """把数据库迁移到 :data:`SCHEMA_VERSION`。
 
-    依据 ``PRAGMA user_version`` 判断当前版本；0 → 1 会在事务中重建表，
-    失败时回滚，数据库保持迁移前的状态。已是当前版本时不做任何事。
+    只支持两种情况：空文件（v0、无表）建表，或已经是当前版本。任何旧结构
+    都会直接报错，不做数据迁移。
 
     Args:
         conn: 可写连接。
 
     Raises:
-        SchemaError: 版本高于当前代码，或迁移失败。
+        SchemaError: 版本高于当前代码，或遇到不再支持的旧结构。
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
+        _check_structure(conn)
         return
     if version > SCHEMA_VERSION:
         raise SchemaError(
             f"数据库版本 {version} 高于当前代码支持的版本 {SCHEMA_VERSION}。"
         )
-    try:
-        _migrate_from_v0(conn)
-    except sqlite3.Error as exc:
-        raise SchemaError(f"数据库迁移失败：{exc}") from exc
+    if version != 0 or _table_names(conn):
+        raise SchemaError(_LEGACY_MESSAGE)
+    create_schema(conn)
 
 
-def _migrate_from_v0(conn: sqlite3.Connection) -> None:
-    """从无版本号（v0）的库迁移到当前结构。"""
-    tables = _table_names(conn)
-    if "pinyin_data_v0" in tables:
-        _recover_incomplete_migration(conn, tables)
-        tables = _table_names(conn)
-    if "pinyin_data" not in tables:
-        create_schema(conn)
+def check_version(conn: sqlite3.Connection) -> None:
+    """校验只读打开的数据库版本与表结构。
+
+    Args:
+        conn: 只读连接。
+
+    Raises:
+        SchemaError: 版本不是当前版本，或表结构缺列。
+    """
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version == SCHEMA_VERSION:
+        _check_structure(conn)
         return
-    _rebuild_from_v0(conn)
-
-
-def _rebuild_from_v0(conn: sqlite3.Connection) -> None:
-    """在 SAVEPOINT 中重建表；失败时回滚到旧表。"""
-    conn.execute("SAVEPOINT migrate_v0")
-    try:
-        conn.execute("ALTER TABLE pinyin_data RENAME TO pinyin_data_v0")
-        conn.execute(_SCHEMA_SQL)
-        conn.execute(
-            "INSERT INTO pinyin_data (yinjie, tone, hiragana) "
-            "SELECT yinjie, tone, hiragana FROM pinyin_data_v0"
+    if version > SCHEMA_VERSION:
+        raise SchemaError(
+            f"数据库版本 {version} 高于当前代码支持的版本 {SCHEMA_VERSION}。"
         )
-        conn.execute("DROP TABLE pinyin_data_v0")
-        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        conn.execute("RELEASE migrate_v0")
-    except Exception:
-        conn.execute("ROLLBACK TO migrate_v0")
-        conn.execute("RELEASE migrate_v0")
-        raise
+    if version == 0 and not _table_names(conn):
+        raise SchemaError(_EMPTY_MESSAGE)
+    raise SchemaError(_LEGACY_MESSAGE)
 
 
-def _recover_incomplete_migration(
-    conn: sqlite3.Connection, tables: set[str]
-) -> None:
-    """恢复上一次中断的迁移：把 pinyin_data_v0 还原成 pinyin_data。"""
-    if "pinyin_data" in tables:
-        rows = conn.execute("SELECT COUNT(*) FROM pinyin_data").fetchone()[0]
-        if rows:
-            raise SchemaError(
-                "检测到未完成的迁移：pinyin_data 与 pinyin_data_v0 同时存在，"
-                "请从备份恢复数据库。"
-            )
-        conn.execute("SAVEPOINT recover_v0")
-        try:
-            conn.execute("DROP TABLE pinyin_data")
-            conn.execute("ALTER TABLE pinyin_data_v0 RENAME TO pinyin_data")
-            conn.execute("RELEASE recover_v0")
-        except Exception:
-            conn.execute("ROLLBACK TO recover_v0")
-            conn.execute("RELEASE recover_v0")
-            raise
-    else:
-        conn.execute("ALTER TABLE pinyin_data_v0 RENAME TO pinyin_data")
+def _check_structure(conn: sqlite3.Connection) -> None:
+    """确认表存在且包含 v3 必需的列。"""
+    columns = {
+        row[1] for row in conn.execute("PRAGMA table_info(pinyin_data)")
+    }
+    missing = [name for name in _REQUIRED_COLUMNS if name not in columns]
+    if missing:
+        raise SchemaError(
+            f"拼音数据库缺少必需的列：{', '.join(missing)}；请重新生成数据库。"
+        )
 
 
 def _table_names(conn: sqlite3.Connection) -> set[str]:

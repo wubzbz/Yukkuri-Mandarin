@@ -1,4 +1,4 @@
-"""从全局规则重建拼音数据库（构建工具）。
+"""从默认音节表重建拼音数据库（构建工具）。
 
 内置数据库（随包分发）是只读资源，本工具拒绝把它作为输出路径；
 目标应是用户自己维护的可写数据库。重建会整库覆盖目标文件的现有记录，
@@ -13,9 +13,8 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence, Union
 
-from ..db import PinyinEntry, PinyinRepository, ReadOnlyDatabaseError
-from ..tablegen.render import render_hiragana, syllables
-from ..tablegen.table import valid_tones
+from ..db import PinyinEntry, PinyinRepository, YukkuriDBError
+from ..tablegen.readings import READINGS, SHORT
 
 _DEFAULT_OUTPUT = "yinjie_database.db"
 
@@ -23,7 +22,7 @@ _DEFAULT_OUTPUT = "yinjie_database.db"
 def build_database(
     path: Union[str, Path], *, overwrite: bool = False
 ) -> int:
-    """按规则生成全部记录并写入新的数据库。
+    """按默认音节表生成全部记录并写入新的数据库。
 
     Args:
         path: 目标数据库路径。
@@ -37,18 +36,17 @@ def build_database(
         ReadOnlyDatabaseError: 目标是随包分发的内置数据库。
     """
     entries = (
-        PinyinEntry(yinjie, tone, render_hiragana(yinjie, tone))
-        for yinjie in syllables()
-        for tone in valid_tones()
+        PinyinEntry(yinjie, onset, rhyme, SHORT.get(yinjie, ""))
+        for yinjie, (onset, rhyme) in READINGS.items()
     )
     PinyinRepository.create(path, entries, overwrite=overwrite)
-    return len(syllables()) * len(valid_tones())
+    return len(READINGS)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """命令行入口。"""
     parser = argparse.ArgumentParser(
-        description="按全局规则重建拼音数据库（会覆盖已有记录）。"
+        description="按默认音节表重建拼音数据库（会覆盖已有记录）。"
     )
     parser.add_argument(
         "output",
@@ -64,7 +62,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         count = build_database(Path(args.output), overwrite=args.overwrite)
-    except (OSError, sqlite3.Error, ValueError, ReadOnlyDatabaseError) as exc:
+    except (OSError, sqlite3.Error, ValueError, YukkuriDBError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
     print(f"已写入 {count} 条记录：{args.output}")

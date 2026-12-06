@@ -15,9 +15,10 @@ from typing import Iterable, Iterator, List, Optional, Sequence, Union
 from .connection import is_bundled_path, open_connection
 from .errors import DatabaseUnavailableError, ReadOnlyDatabaseError
 from .models import PinyinEntry
+from ..mora import split_morae
 
-# SQLite 的变量上限约为 999，每行占 3 个参数
-_CHUNK_SIZE = 250
+#: SQLite 的变量上限约为 999，每行占 2 个参数
+_CHUNK_SIZE = 400
 
 
 def _translate_db_errors(method):
@@ -33,11 +34,12 @@ def _translate_db_errors(method):
     return wrapper
 
 
-_SELECT_ALL = "SELECT yinjie, tone, hiragana FROM pinyin_data"
+_SELECT_ALL = "SELECT yinjie, onset, rhyme, short FROM pinyin_data"
 
 _UPSERT_SQL = (
-    "INSERT INTO pinyin_data (yinjie, tone, hiragana) VALUES (?, ?, ?) "
-    "ON CONFLICT(yinjie, tone) DO UPDATE SET hiragana = excluded.hiragana"
+    "INSERT INTO pinyin_data (yinjie, onset, rhyme, short) VALUES (?, ?, ?, ?) "
+    "ON CONFLICT(yinjie) DO UPDATE SET "
+    "onset = excluded.onset, rhyme = excluded.rhyme, short = excluded.short"
 )
 
 
@@ -47,7 +49,7 @@ class PinyinRepository:
     仓储持有一个连接，既能查询也能写入；它本身是上下文管理器：
 
         with PinyinRepository.open() as repo:
-            entries = repo.list_by_yinjie("ni")
+            entry = repo.get("ni")
     """
 
     def __init__(self, conn: sqlite3.Connection, *, readonly: bool = False) -> None:
@@ -55,7 +57,7 @@ class PinyinRepository:
 
         Args:
             conn: 由 :func:`yukkurimandarin.db.connection.connect` 打开、
-                且已完成迁移的连接。
+                且已完成版本检查或建表的连接。
             readonly: 连接是否为只读；只读仓储拒绝写入。
         """
         self._conn = conn
@@ -122,27 +124,16 @@ class PinyinRepository:
             raise FileExistsError(f"数据库已存在：{target}")
 
         # 先物化并校验，任何一条非法都在创建临时文件之前失败
-        validated = [
-            PinyinEntry(entry.yinjie, entry.tone, entry.hiragana)
-            for entry in _validated(entries)
-        ]
+        validated = _prepare_entries(entries)
         temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        if temp.exists():
-            temp.unlink()
+        _discard_temp(temp)
         try:
-            conn = open_connection(temp, create=True)
-            try:
-                repo = cls(conn)
-                repo.upsert_many(validated)
-            finally:
-                conn.close()
+            _write_temp(temp, validated)
             os.replace(temp, target)
+            # 旧库若残留 -wal/-shm/-journal，替换主文件后会被重放，必须清掉
+            _remove_sidecars(target)
         except Exception:
-            if temp.exists():
-                try:
-                    temp.unlink()
-                except OSError:
-                    pass
+            _discard_temp(temp)
             raise
 
     def close(self) -> None:
@@ -161,90 +152,62 @@ class PinyinRepository:
         self.close()
 
     @_translate_db_errors
-    def get(self, yinjie: str, tone: str) -> Optional[PinyinEntry]:
-        """精确查询单条记录。
+    def get(self, yinjie: str) -> Optional[PinyinEntry]:
+        """精确查询一个音节。
 
         Returns:
             命中的记录；不存在时为 None。
         """
         row = self._conn.execute(
-            f"{_SELECT_ALL} WHERE yinjie = ? AND tone = ?", (yinjie, tone)
+            f"{_SELECT_ALL} WHERE yinjie = ?", (yinjie,)
         ).fetchone()
         return None if row is None else _row_to_entry(row)
 
     @_translate_db_errors
-    def get_many(self, keys: Sequence[tuple[str, str]]) -> List[Optional[PinyinEntry]]:
+    def get_many(self, yinjies: Sequence[str]) -> List[Optional[PinyinEntry]]:
         """批量精确查询。
 
         Args:
-            keys: ``(yinjie, tone)`` 序列。
+            yinjies: 音节序列，可重复。
 
         Returns:
-            与 keys 等长、顺序一致的列表；未命中的位置为 None。
+            与输入等长、顺序一致的列表；未命中的位置为 None。
+
+        Raises:
+            TypeError: 传入的是单个字符串而不是序列。
         """
-        if not keys:
+        if isinstance(yinjies, str):
+            raise TypeError("yinjies 必须是音节序列，不能传单个字符串。")
+        if not yinjies:
             return []
         result: List[Optional[PinyinEntry]] = []
-        for chunk in _chunks(list(keys), _CHUNK_SIZE):
+        for chunk in _chunks(list(yinjies), _CHUNK_SIZE):
             result.extend(self._get_chunk(chunk))
         return result
 
-    def _get_chunk(self, chunk: List[tuple[str, str]]) -> List[Optional[PinyinEntry]]:
+    def _get_chunk(self, chunk: List[str]) -> List[Optional[PinyinEntry]]:
         """查询一个分块，返回与 chunk 等长的结果。"""
-        placeholders = ",".join("(?,?,?)" for _ in chunk)
+        placeholders = ",".join("(?,?)" for _ in chunk)
         params: List[object] = []
-        for offset, (yinjie, tone) in enumerate(chunk):
-            params.extend([offset, yinjie, tone])
+        for offset, yinjie in enumerate(chunk):
+            params.extend([offset, yinjie])
         sql = (
-            f"WITH input(ord, yinjie, tone) AS (VALUES {placeholders}) "
-            "SELECT input.ord AS ord, p.yinjie AS yinjie, p.tone AS tone, "
-            "p.hiragana AS hiragana "
-            "FROM input LEFT JOIN pinyin_data AS p "
-            "ON p.yinjie = input.yinjie AND p.tone = input.tone "
+            f"WITH input(ord, yinjie) AS (VALUES {placeholders}) "
+            "SELECT input.ord AS ord, p.yinjie AS yinjie, p.onset AS onset, "
+            "p.rhyme AS rhyme, p.short AS short "
+            "FROM input LEFT JOIN pinyin_data AS p ON p.yinjie = input.yinjie "
             "ORDER BY input.ord"
         )
         chunk_result: List[Optional[PinyinEntry]] = [None] * len(chunk)
         for row in self._conn.execute(sql, params):
-            if row["hiragana"] is not None:
+            if row["onset"] is not None:
                 chunk_result[row["ord"]] = _row_to_entry(row)
         return chunk_result
 
-    @_translate_db_errors
-    def search(self, yinjie: str, tone: Optional[str] = None) -> List[PinyinEntry]:
-        """按音节与声调模式查询。
-
-        Args:
-            yinjie: 音节。
-            tone: 三位声调模式，``*`` 表示通配（如 ``"1*3"``）；
-                None 表示不限声调。
-
-        Returns:
-            命中的记录，按声调升序排列。
-
-        Raises:
-            ValueError: tone 不是合法的三位模式。
-        """
-        if tone is None:
-            rows = self._conn.execute(
-                f"{_SELECT_ALL} WHERE yinjie = ? ORDER BY tone", (yinjie,)
-            )
-        else:
-            _validate_tone_pattern(tone)
-            rows = self._conn.execute(
-                f"{_SELECT_ALL} WHERE yinjie = ? AND tone GLOB ? ORDER BY tone",
-                (yinjie, tone.replace("*", "?")),
-            )
-        return [_row_to_entry(row) for row in rows]
-
-    @_translate_db_errors
-    def list_by_yinjie(self, yinjie: str) -> List[PinyinEntry]:
-        """查询某个音节的全部记录，按声调升序排列。"""
-        return self.search(yinjie)
-
     def iter_all(self) -> Iterator[PinyinEntry]:
-        """流式遍历全部记录，适合导出大表。"""
+        """流式遍历全部记录，按音节排序。"""
         try:
-            for row in self._conn.execute(f"{_SELECT_ALL} ORDER BY yinjie, tone"):
+            for row in self._conn.execute(f"{_SELECT_ALL} ORDER BY yinjie"):
                 yield _row_to_entry(row)
         except sqlite3.Error as exc:
             raise DatabaseUnavailableError(f"数据库操作失败：{exc}") from exc
@@ -256,7 +219,7 @@ class PinyinRepository:
         _validate_entry(entry)
         with self._conn:
             self._conn.execute(
-                _UPSERT_SQL, (entry.yinjie, entry.tone, entry.hiragana)
+                _UPSERT_SQL, (entry.yinjie, entry.onset, entry.rhyme, entry.short)
             )
 
     @_translate_db_errors
@@ -267,7 +230,10 @@ class PinyinRepository:
             写入的行数。
         """
         self._ensure_writable()
-        rows = [(entry.yinjie, entry.tone, entry.hiragana) for entry in _validated(entries)]
+        rows = [
+            (entry.yinjie, entry.onset, entry.rhyme, entry.short)
+            for entry in _validated(entries)
+        ]
         if not rows:
             return 0
         with self._conn:
@@ -282,7 +248,10 @@ class PinyinRepository:
             写入的行数。
         """
         self._ensure_writable()
-        rows = [(entry.yinjie, entry.tone, entry.hiragana) for entry in _validated(entries)]
+        rows = [
+            (entry.yinjie, entry.onset, entry.rhyme, entry.short)
+            for entry in _validated(entries)
+        ]
         with self._conn:
             self._conn.execute("DELETE FROM pinyin_data")
             if rows:
@@ -290,8 +259,8 @@ class PinyinRepository:
         return len(rows)
 
     @_translate_db_errors
-    def delete(self, yinjie: str, tone: str) -> bool:
-        """删除单条记录。
+    def delete(self, yinjie: str) -> bool:
+        """删除一个音节的记录。
 
         Returns:
             是否真的删掉了记录。
@@ -299,23 +268,9 @@ class PinyinRepository:
         self._ensure_writable()
         with self._conn:
             cursor = self._conn.execute(
-                "DELETE FROM pinyin_data WHERE yinjie = ? AND tone = ?", (yinjie, tone)
-            )
-        return cursor.rowcount > 0
-
-    @_translate_db_errors
-    def delete_by_yinjie(self, yinjie: str) -> int:
-        """删除某个音节的全部记录。
-
-        Returns:
-            删除的行数。
-        """
-        self._ensure_writable()
-        with self._conn:
-            cursor = self._conn.execute(
                 "DELETE FROM pinyin_data WHERE yinjie = ?", (yinjie,)
             )
-        return cursor.rowcount
+        return cursor.rowcount > 0
 
     @_translate_db_errors
     def count(self) -> int:
@@ -326,10 +281,12 @@ class PinyinRepository:
 
 def _row_to_entry(row: sqlite3.Row) -> PinyinEntry:
     """把查询结果转换为领域对象。"""
-    return PinyinEntry(row["yinjie"], row["tone"], row["hiragana"])
+    return PinyinEntry(
+        row["yinjie"], row["onset"], row["rhyme"], row["short"]
+    )
 
 
-def _chunks(items: List[tuple[str, str]], size: int) -> Iterator[List[tuple[str, str]]]:
+def _chunks(items: List[str], size: int) -> Iterator[List[str]]:
     """按固定大小切分查询键。"""
     for start in range(0, len(items), size):
         yield items[start:start + size]
@@ -342,26 +299,58 @@ def _validated(entries: Iterable[PinyinEntry]) -> Iterator[PinyinEntry]:
         yield entry
 
 
+def _prepare_entries(entries: Iterable[PinyinEntry]) -> List[PinyinEntry]:
+    """校验全部记录，并拒绝重复的音节。"""
+    validated = [
+        PinyinEntry(entry.yinjie, entry.onset, entry.rhyme, entry.short)
+        for entry in _validated(entries)
+    ]
+    yinjies = [entry.yinjie for entry in validated]
+    if len(set(yinjies)) != len(yinjies):
+        raise ValueError("存在重复的音节，请检查输入。")
+    return validated
+
+
+def _write_temp(path: Path, entries: List[PinyinEntry]) -> None:
+    """把记录写入临时数据库文件。"""
+    conn = open_connection(path, create=True)
+    try:
+        PinyinRepository(conn).upsert_many(entries)
+    finally:
+        conn.close()
+
+
+def _discard_temp(path: Path) -> None:
+    """删除临时文件及其边车文件（best-effort）。"""
+    if path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    _remove_sidecars(path)
+
+
+def _remove_sidecars(path: Path) -> None:
+    """删除 SQLite 的 -journal / -wal / -shm 边车文件（best-effort）。"""
+    for suffix in ("-journal", "-wal", "-shm"):
+        sidecar = path.with_name(path.name + suffix)
+        try:
+            sidecar.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+
 def _validate_entry(entry: PinyinEntry) -> None:
     """校验一条记录的基本格式。"""
-    if not entry.yinjie:
+    if not isinstance(entry.yinjie, str) or not entry.yinjie.strip():
         raise ValueError("音节不能为空。")
-    if not _is_tone(entry.tone):
-        raise ValueError(f"声调格式错误：{entry.tone!r}。")
-
-
-def _validate_tone_pattern(tone: str) -> None:
-    """校验查询用的声调模式。"""
-    if (
-        not isinstance(tone, str)
-        or len(tone) != 3
-        or any(char not in "012345*" for char in tone)
-    ):
-        raise ValueError(f"声调模式格式错误：{tone!r}。")
-    if tone[1] == "0":
-        raise ValueError(f"声调模式第二位不能为 0：{tone!r}。")
-
-
-def _is_tone(tone: str) -> bool:
-    """判断是否为合法的三位声调序列。"""
-    return len(tone) == 3 and all(char in "012345" for char in tone) and tone[1] != "0"
+    if not isinstance(entry.onset, str) or not entry.onset.strip():
+        raise ValueError(f"声部不能为空：{entry.yinjie}。")
+    if not isinstance(entry.rhyme, str) or not entry.rhyme.strip():
+        raise ValueError(f"韵部不能为空：{entry.yinjie}。")
+    if not isinstance(entry.short, str):
+        raise ValueError(f"短读必须是字符串：{entry.yinjie}。")
+    if entry.short and len(split_morae(entry.short)) != 1:
+        raise ValueError(f"短读必须是一拍：{entry.yinjie}。")

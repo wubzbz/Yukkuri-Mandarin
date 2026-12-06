@@ -1,63 +1,45 @@
 # 如何管理拼音数据库
 
 > [!NOTE]
-> 本文档适用于 **2.0** 版以上。旧版文档见 [archive/1.0/database-mngr.md](archive/1.0/database-mngr.md)。
+> 本文档适用于 **3.0** 版以上。参见 [旧版文档导航](archive/README.md)。
 
 ## 0. 开始之前
 
 本包内置了一个默认数据库，它是基于一定的[规则](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/phonology.md)和作者的喜好制定的。**内置库只能读取，不能修改。**（允许用户直接修改包的内容通常不是一个好做法）
 
-因此，如果您发现内置数据库有**错误**，请提交 Issue，我们一起看看是不是这样。如果您只是对我的方案不满意，想改发音，完全可以建立属于您的自定义数据库。
-
-**一行数据**（有时我们也说“一条记录”, Entry）指的是**一个字在一种上下文里的读法。** 同一个字在不同词里可能对应多行数据（后面会详细解释）。
-
-下面，我们就按“改一个字的发音”这个最常见的需求，一步一步演示。
+如果您发现内置库有数据**错误**，请提交 Issue。如果您只是对某些发音不满意，可以建立属于自己的自定义数据库。随我来看看如何操作吧！
 
 ## 1. 一行数据长什么样
 
-数据库里每一行有三个字段：
-
 | 字段 | 含义 | 例子 |
 |---|---|---|
-| 拼音 | 这个字的拼音，不带声调 | `shang` |
-| 声调 | 三个数字，表示前、本、后的声调 | `043` |
-| 假名 | 这个字要念成的假名（可以带音声记号） | `さ'あん` |
+| 音节 | 这个字的音节，不带声调 | `zi`（子） |
+| 声 | 声部的假名 | `ず` |
+| 韵 | 韵部的假名 | `い` |
+| 短读 | 轻声时可以压成一拍时的读法；留空表示没有短读形 | `ず` |
 
-### 声调为什么是三个数字
+[声部和韵部](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/phonology.md#41-普通话四声)各自可以有多拍（拗音算一拍；长音的每个假名、拨音各算一拍），拼起来就是这个音节的读法。例如：
 
-因为一个字的假名写法与它前一个和后一个字的声调有关（详见[声调的处理](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/phonology.md#4-声调的处理)）：
+| 音节 | 声 | 韵 | 读法 |
+|---|---|---|---|
+| `zi` | `` | `` | ずい |
+| `shang` | `さ` | `あん` | さあん |
+| `liang` | `りあ` | `ん` | りあん |
 
-```text
-声调 = 前一个字的声调 + 当前字的声调 + 后一个字的声调
-          0～5            1～5          0～5
-```
+[短读](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/phonology.md#43-普通话轻声)只在轻声时使用，**必须是一拍**。如果某个音节没提供短读法，它的轻声就正常读「声 + 韵」。例如：
 
-- `0` 表示“这边没有字”（比如句首、句尾）。
-- `1`～`5` 分别是一声、二声、三声、四声、轻声。
-
-以“上海”为例：
-
-| 字 | 拼音 | 前 | 本 | 后 | 声调 |
+| 音节 | 声 | 韵 | 短读 | 正常读法 | 轻声读法 |
 |---|---|---|---|---|---|
-| 上 | shang | 0（句首） | 4 | 3 | `043` |
-| 海 | hai | 4 | 3 | 0（句尾） | `430` |
+| `zi` | `ず` | `い` | `ず` | ずい | ず（如“桌子”） |
+| `men` | `め` | `ん` | （空） | めん | めん（没有短读形） |
 
-而“上海人”里的“海”字后面多了一个“人”（二声），所以它对应另一行数据：
-
-| 字 | 拼音 | 前 | 本 | 后 | 声调 |
-|---|---|---|---|---|---|
-| 海 | hai | 4 | 3 | 2 | `432` |
-
-所以，**同一个字在不同上下文里，可能对应不同的行**。改之前先确认您想改的是哪种情况。
-
-> [!NOTE]
-> 声调填的是**实际读出来的调**。比如“你好”的“你”会变调读成 ní，所以给这里的“你”字用的声调不是 `033`，而是 `023`。不确定时，可以先按下一节的方法 `get` 出来看看。
+声部、韵部和短读都请使用**平假名**。AquesTalk 的音声记号不接受片假名。
 
 ## 2. 改一个字的发音
 
-### 第一步：复制内置库
+假设我们需要修改“上”字的发音shang。
 
-新建一个 Python 文件（例如 `change.py`），保存下面的代码并运行：
+### 第一步：复制内置库
 
 ```python
 import shutil
@@ -69,70 +51,63 @@ shutil.copy(source, "my_database.db")
 print("已复制到 my_database.db")
 ```
 
-现在当前目录下多了一个 `my_database.db`，它是可写的。
-
-### 第二步：确认要改哪一行
-
-先查一下原来的值。假设您想改“上海”的“上”：
+### 第二步：确认原来的值
 
 ```python
 from yukkurimandarin import PinyinRepository
 
 with PinyinRepository.open("my_database.db") as repo:
-    print(repo.get("shang", "043"))
+    print(repo.get("shang"))
 ```
 
-应该能看到类似：
+应该看到类似：
 
 ```text
-PinyinEntry(yinjie='shang', tone='043', hiragana="さ'あん")
+PinyinEntry(yinjie='shang', onset='さ', rhyme='あん', short='')
 ```
 
-如果打印的是 `None`，说明没有找到对应条目，可能拼音或声调写错了。
+说明现在“上”字读作`さあん`。
 
-也可以一次性列出这个拼音的所有行，再挑出您需要的。只需省略声调参数：
-
-```python
-with PinyinRepository.open("my_database.db") as repo:
-    for entry in repo.search("shang"):
-        print(entry.tone, entry.hiragana)
-```
-
-### 第三步：修改假名
+### 第三步：修改声/韵
 
 ```python
 from yukkurimandarin import PinyinEntry, PinyinRepository
 
 with PinyinRepository.open("my_database.db") as repo:
-    repo.upsert(PinyinEntry("shang", "043", "しゃ'ん"))
+    repo.upsert(PinyinEntry("shang", "しゃ", "ん"))
 ```
 
-`upsert` 的意思是“有这一行就改，没有就加”。上面的例子把“上”在“上海”里的假名改成了 `しゃ'ん`。
+这样，我们就把“上”的读法改成了`しゃん`。
 
 > [!TIP]
-> 这个单引号 `'` 是“音声记号”。音声记号的写法见[发音规则](https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/phonology.md#3-什么是音声记号)。
+> `upsert` 的意思是“这个音节如果有记录就改，没有就加”。
+
+要改轻声短读，传入第四个参数即可。例如，我们想把“什么”的“么”的轻声改成`も`，只需这样：
+
+```python
+with PinyinRepository.open("my_database.db") as repo:
+    repo.upsert(PinyinEntry("me", "め", "え", "も"))
+```
 
 ### 第四步：使用新数据库
 
 ```python
 from yukkurimandarin import Config, text_convert
 
-# 先在配置中指定数据库路径：
 config = Config(database="my_database.db")
-
 print(text_convert("上海", config=config))
 ```
 
-输出应该变成了：
+默认库里“上海”本来是 `さ'あ/ん/は/い`，改完以后变成了：
 
 ```text
-しゃ'んはい
+しゃ'ん/は/い
 ```
 
 大功告成！
 
 > [!TIP]
-> “改了以后没生效”很可能是因为您忘了设置 `config` 的数据库路径，导致 `text_convert` 还是会用默认的内置库。
+> 如果改了以后没生效，很可能是因为忘了传 `config=Config(database=新数据库)`，导致还是用的老数据。
 
 ## 3. 批量修改（用表格）
 
@@ -160,7 +135,7 @@ with PinyinRepository.open() as repo:   # 不传路径 = 内置库，只读
 表头必须是：
 
 ```text
-拼音,声调,平假名
+音节,声,韵,短读
 ```
 
 ### 用改好的表格新建数据库
@@ -178,7 +153,7 @@ PinyinRepository.create("my_database.db", entries, overwrite=True)
 > [!NOTE]
 > 假如您安装了可选依赖 `openpyxl`，您可以从 `.xlsx` 文档中读取数据。
 
-### 只把改动的几行合并进现有库
+### 只合并改动的几行
 
 如果您不想每次导整张表，也可以只准备改动过的行：
 
@@ -193,7 +168,7 @@ with PinyinRepository.open("my_database.db") as repo:
 `my_changes.csv` 只需要包含改过的行，表头同样要写全。
 
 > [!NOTE]
-> 导入表格时会逐行检查。只要有一行的格式不对（比如声调不是三位、声调中间是 0），就会报错并告诉您是第几行；改好那一行再重新导入即可。
+> 导入时会逐行检查。CSV 缺列、或前三列中任一列为空，会报错并告诉您行号；xlsx 末尾缺少的空列会被当作空短读。
 
 ## 4. 查询和删除
 
@@ -201,64 +176,52 @@ with PinyinRepository.open("my_database.db") as repo:
 from yukkurimandarin import PinyinRepository
 
 with PinyinRepository.open("my_database.db") as repo:
-    # 精确查一行
-    entry = repo.get("hang", "220")
-    print(entry)
-
-    # 查某个拼音的所有行（可以用 * 通配声调）
-    for entry in repo.search("hang", "2*0"):
-        print(entry.tone, entry.hiragana)
-
-    # 删除一行 / 删除一个拼音的所有行
-    repo.delete("hang", "220")
-    repo.delete_by_yinjie("hang")
+    entry = repo.get("shang")          # 查一个音节
+    deleted = repo.delete("shang")     # 删除一个音节（返回是否删到）
+    for item in repo.iter_all():       # 遍历全部
+        print(item)
 ```
 
-声调中的 `*` 表示“这一位任意”，比如 `"2*0"` 只匹配第一位是 2、第三位是 0 的声调。
+3.0 起一个音节只有一行，所以没有“按声调查询/删除”的接口了。
 
 ## 5. 常见问题
 
 **改了没生效？**
 
-- 最常见的原因：调用 `text_convert` 时忘了传 `config=Config(database="my_database.db")`。
-- 拼音或声调和 `get` 出来的不完全一致，`upsert` 就变成了新增一行，而不是修改原来的行。
-- 文件路径不对，改的是另一份 `.db`。
+- 调用 `text_convert` 时忘了传 `config=Config(database="my_database.db")`；
+- 文件路径不对，改的是另一份 `.db`；
+- 改的是另一个音节（同一个汉字可能有多个读音）。
 
-**只改了自定义库，其他字没了？**
+**改了自定义库以后，好多字查不到？**
 
-如果您是从空库开始的，那库里只有您加的那几行，其他字自然查不到。请用第 2 节“复制内置库”的方法，或者第 3 节导入完整表格。
+如果您是从空库开始的，那库里只有您加的那几行，其他字自然查不到。请用[第2节](#2-改一个字的发音)“复制内置库出来”的方法，或者按[第3节](#3-批量修改用表格)导入完整表格。
 
 **报“只读数据库”/ `ReadOnlyDatabaseError`？**
 
-内置库不能写。请复制一份再改；`PinyinRepository.open("内置库路径")` 会强制只读。
+内置库不能写，请复制一份再改。
 
-**报“声调格式错误”？**
+**报“旧版拼音数据库（schema v2 及更早）不再支持”？**
 
-声调必须是三个数字：前、本、后；每一位只能是 0～5，并且**第二位不能是 0**。
+3.0 的数据库结构与 2.x 完全不同，且不支持迁移。请从内置库复制，或者用
+`python -m yukkurimandarin.tools.build_db my_database.db` 重新生成一份，
+再把需要修改的音节补上。
 
 **导入表格报错？**
 
 看报错里的行号，检查那一行：
-- 表头是不是 `拼音,声调,平假名`（也接受 `音节`）；
-- 三列是不是都有（假名可以为空）；
-- 声调是不是三位、第二位不是 0。
+
+- 表头是不是 `音节,声,韵,短读`；
+- 前三列是不是都有且都不为空；短读可以为空，但必须是一拍；
+- 用表格新建数据库时，同一个音节是不是出现了两次（会报“存在重复的音节”）。
 
 **用 xlsx 时提示缺少 `openpyxl`？**
 
-安装可选依赖：
-
 ```bash
-pip install yukuri-mandarin[openpyxl]
+pip install yukkuri-mandarin[openpyxl]
 ```
-
-只改 CSV 的话不需要它。
-
-**旧版的 `DatabaseManager` 呢？**
-
-2.0 已经移除。按本文的 `PinyinRepository` 用法即可；需要看旧写法时可以查阅[1.0 文档](archive/1.0/database-mngr.md)。
 
 ## 6. 进阶用法
 
-- `repo.replace_all(entries)`：用一份完整表格**替换**整个库；表格里删掉的行也会从数据库删除。只想合并修改时用 `upsert_many`。
-- `yukkurimandarin.fill_csv("template.csv")` / `yukkurimandarin.fill_xlsx("template.xlsx")`：按当前发音规则生成一份完整表格（74,700 行），可以用来查看格式或对比。
-- `build_database(...)`（`from yukkurimandarin.tools.build_db import build_database`）：按规则重建整个数据库，属于开发/维护工具，普通改发音不需要用到。
+- `repo.replace_all(entries)`：用一份完整表格**替换**整个库；只想合并修改时用 `upsert_many`。
+- `yukkurimandarin.fill_csv("template.csv")` / `fill_xlsx("template.xlsx")`：导出默认音节表，可用来查看格式或对照。
+- `build_database(path)`（`from yukkurimandarin.tools.build_db import build_database`）：按默认音节表重建整个数据库，属于开发/维护工具。
