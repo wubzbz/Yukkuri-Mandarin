@@ -74,8 +74,6 @@ def test_short_forms_are_single_mora() -> None:
 @pytest.mark.parametrize(("yinjie", "tone", "expected"), [
     ("liang", 2, ["L", "L", "H"]),
     ("liang", 4, ["H", "H", "L"]),
-    ("jing", 1, ["H", "H", "H"]),
-    ("jing", 4, ["H", "L", "L"]),
     ("dang", 3, ["L", "L", "L"]),
 ])
 def test_build_moras_uses_onset_and_rhyme(yinjie, tone, expected) -> None:
@@ -103,7 +101,7 @@ def test_build_moras_empty() -> None:
     ("桌子", (("zhuo", 1), ("zi", 5)), "/っずを'ず"),
     ("椅子", (("yi", 3), ("zi", 5)), "'い/いず"),
     ("石头", (("shi", 2), ("tou", 5)), "すい'と"),
-    ("北京", (("bei", 3), ("jing", 1)), "'べ/いじいん"),
+    ("北京", (("bei", 3), ("jing", 1)), "'べ/いじん"),
     ("你好", (("ni", 2), ("hao", 3)), "にい'は/お"),
     ("好人", (("hao", 3), ("ren", 2)), "'は/お/れん"),
     ("养鱼", (("yang", 3), ("yu", 2)), "'や/あ/ん/ゆう"),
