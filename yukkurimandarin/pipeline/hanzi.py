@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Optional
 from ..mora import Mora
 from ..phonology.notation import build_moras
 from ..phonology.pinyin import to_syllables
+from .neutral import apply_overrides
 
 if TYPE_CHECKING:
     from jieba import Tokenizer
@@ -45,6 +46,7 @@ def fill_pinyin(doc: Document, tokenizer: Optional[Tokenizer] = None) -> Documen
             raise ValueError(
                 f"拼音数量与汉字数量不一致：{len(pairs)} != {run.length}（{text!r}）。"
             )
+        pairs = apply_overrides(text, pairs)
         for offset, (syllable, tone) in enumerate(pairs):
             index = run.syl_start + offset
             updated[index] = replace(
