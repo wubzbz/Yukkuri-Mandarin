@@ -37,12 +37,12 @@ def test_text_convert_multiple_runs_continue_phrase():
 
 
 def test_text_convert_kept_punctuation_restarts():
-    assert text_convert("好，好") == "'はお、'はお"
+    assert text_convert("好，好") == "'は/お、'は/お"
 
 
 def test_pinyin_convert_cut_resets_phrase():
     assert pinyin_convert("bad3 ma5", error="@") == "@'ま"
-    assert pinyin_convert("ma3 bad3 ma5", error="@") == "'まあ@'ま"
+    assert pinyin_convert("ma3 bad3 ma5", error="@") == "'ま/あ@'ま"
 
 
 def test_pinyin_convert_keep_without_tone():

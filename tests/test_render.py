@@ -142,11 +142,14 @@ def test_final_low_run_uses_slash_and_final_fall_uses_apostrophe() -> None:
 
 
 def test_terminal_two_beat_low_run_omits_last_slash() -> None:
-    # H'L/L -> H'LL：句末低音只有两拍时，末拍不再补 /
+    # H'L/L -> H'LL：句末 H 后只有两拍低音时，末拍不再补 /
     assert render_word((("dang", 4),)) == "だ'あん"
     assert render_word((("tui", 4),)) == "て'うい"
-    # 句首、句末都是两拍低音
-    assert render_word((("hao", 3),)) == "'はお"
+
+
+def test_sentence_initial_two_beat_low_run_keeps_slash() -> None:
+    # 句首没有 H，仍是 'L/L，不适用 H'LL 例外
+    assert render_word((("hao", 3),)) == "'は/お"
 
 
 def test_terminal_two_beat_low_run_keeps_slash_when_followed_by_high() -> None:
