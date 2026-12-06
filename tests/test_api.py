@@ -15,34 +15,46 @@ def test_text_convert_invalid_input():
         text_convert(2)  # type: ignore[arg-type]
 
 
-def test_text_convert_basic():
-    assert text_convert("你好") == "にい'は/お"
+def test_text_convert_basic(mock_config):
+    assert text_convert("你好", config=mock_config) == "にい'はお"
 
 
-def test_text_convert_without_accent():
-    assert text_convert("你好", without_accent=True) == "にいはお"
+def test_text_convert_without_accent(mock_config):
+    assert (
+        text_convert("你好", without_accent=True, config=mock_config)
+        == "にいはお"
+    )
 
 
-def test_text_convert_yi():
-    assert text_convert("一天", without_accent=True) == "いいてやん"
+def test_text_convert_yi(mock_config):
+    assert (
+        text_convert("一天", without_accent=True, config=mock_config)
+        == "いいてやん"
+    )
 
 
-def test_text_convert_punctuation():
-    assert text_convert("你好，世界！") == "にい'は/お、す'/いじ'え。"
+def test_text_convert_punctuation(mock_config):
+    assert (
+        text_convert("你好，世界！", config=mock_config)
+        == "にい'はお、す'/いじ'え。"
+    )
 
 
-def test_text_convert_multiple_runs_continue_phrase():
+def test_text_convert_multiple_runs_continue_phrase(mock_config):
     # 空格被忽略；两个汉字 run 应连成同一条低音链，而不是各自重新起句
-    assert text_convert("好 好") == "'は/お/は/お"
+    assert text_convert("好 好", config=mock_config) == "'は/お/は/お"
 
 
-def test_text_convert_kept_punctuation_restarts():
-    assert text_convert("好，好") == "'は/お、'は/お"
+def test_text_convert_kept_punctuation_restarts(mock_config):
+    assert text_convert("好，好", config=mock_config) == "'は/お、'は/お"
 
 
-def test_pinyin_convert_cut_resets_phrase():
-    assert pinyin_convert("bad3 ma5", error="@") == "@'ま"
-    assert pinyin_convert("ma3 bad3 ma5", error="@") == "'ま/あ@'ま"
+def test_pinyin_convert_cut_resets_phrase(mock_config):
+    assert pinyin_convert("bad3 ma5", error="@", config=mock_config) == "@'ま"
+    assert (
+        pinyin_convert("ma3 bad3 ma5", error="@", config=mock_config)
+        == "'ま/あ@'ま"
+    )
 
 
 def test_pinyin_convert_keep_without_tone():
@@ -53,16 +65,16 @@ def test_pinyin_convert_keep_without_tone():
     ("桌子", "/っずを'ず"),
     ("椅子", "'い/いず"),
     ("石头", "すい'と"),
-    ("北京", "'べ/いじいん"),
-    ("你好", "にい'は/お"),
+    ("北京", "'べ/いじん"),
+    ("你好", "にい'はお"),
     ("好人", "'は/お/れん"),
     ("养鱼", "'や/あ/ん/ゆう"),
     ("大家", "だ'/あじゃあ"),
     ("差不多", "つ'あ/ぶでを"),
 ])
-def test_text_convert_examples(text, expected):
-    # 端到端：内置数据库 + 短读 + 记号合成
-    assert text_convert(text) == expected
+def test_text_convert_examples(text, expected, mock_config):
+    # 端到端：固定测试数据库 + 短读 + 记号合成
+    assert text_convert(text, config=mock_config) == expected
 
 
 def test_short_form_comes_from_database(tmp_path):
@@ -73,7 +85,7 @@ def test_short_form_comes_from_database(tmp_path):
     ])
     config = Config(database=path)
     # 没有短读：子 读两拍
-    assert text_convert("桌子", config=config) == "/っずを'ず/い"
+    assert text_convert("桌子", config=config) == "/っずを'ずい"
     with PinyinRepository.open(path) as repo:
         repo.upsert(PinyinEntry("zi", "ず", "い", "ず"))
     # 补上短读后压成一拍
@@ -88,12 +100,15 @@ def test_pinyin_convert_empty():
     assert pinyin_convert("") == ""
 
 
-def test_pinyin_convert_without_accent():
-    assert pinyin_convert("ni3 hao3", without_accent=True) == "にいはお"
+def test_pinyin_convert_without_accent(mock_config):
+    assert (
+        pinyin_convert("ni3 hao3", without_accent=True, config=mock_config)
+        == "にいはお"
+    )
 
 
-def test_converter_reuse():
-    with Converter() as converter:
+def test_converter_reuse(mock_config):
+    with Converter(mock_config) as converter:
         first = converter.text_convert("你好")
         second = converter.text_convert("你好")
         assert first == second

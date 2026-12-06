@@ -14,7 +14,7 @@
 - 输出可供 AquesTalkPlayer、油库里MovieMaker4（YMM4）等支持音声记号的工具合成中文油库里语音。
 - 附带拼音数据库管理：内置只读库 + 用户自维护的可写库，支持 CSV / XLSX 导入导出与按规则重建。
 - 包名（PyPI）：`yukkuri-mandarin`；导入名：`yukkurimandarin`。
-- 当前版本：**3.0.0**（以 `pyproject.toml` 为准）。要求 Python `>=3.9,<4`。
+- 当前版本：**3.0.1**（以 `pyproject.toml` 为准）。要求 Python `>=3.9,<4`。
 
 ## 2. 技术栈与依赖
 
@@ -103,6 +103,7 @@ Yukkuri-Mandarin/
 │   ├── pipeline/             # 转换管线
 │   │   ├── normalize.py      # 数字转汉字、输入归一化
 │   │   ├── hanzi.py          # fill_pinyin / fill_moras
+│   │   ├── neutral.py        # 常用轻声词 / 实义“子”覆盖表
 │   │   ├── non_hanzi.py      # 非汉字片段处理
 │   │   └── assemble.py       # 按句切渲染记号、拼装
 │   ├── tablegen/             # 默认音节表与短读表（数据）
@@ -113,7 +114,8 @@ Yukkuri-Mandarin/
 ├── tools/
 │   └── check_docs.py         # README / docs 链接与锚点检查
 └── tests/
-    ├── test_*.py             # 与模块对应的测试（15 个文件）
+    ├── test_*.py             # 与模块对应的测试（16 个文件）
+    ├── conftest.py           # 共享 mock 数据库（固定测试音节表）
     ├── test.py               # 手动计时脚本（勿作为正式测试）
     ├── modify_pydb.py        # 手动重建数据库脚本
     └── test_data/            # 测试数据（*.csv / *.xlsx，被 .gitignore 忽略）
@@ -159,6 +161,8 @@ with Converter(Config(database="mine.db")) as conv:
 ```
 
 - 没有汉字段时，管线跳过 jieba 和数据库，只处理非汉字。
+- `fill_pinyin` 在 pypinyin 结果上再套一层 `pipeline/neutral.py` 的词表覆盖：
+  常用轻声词的末字改 5，实义“子”改回 `zi3`；语境依赖词默认保持全调。
 - `Document` 由若干 `Run(kind, start, end, syl_start, syl_end)` 和全局对齐的 `Syllable(char, syllable, tone, base_tone, moras)` 组成；`kind` 为 `"hanzi"` / `"gana"` / `"latin"` / `"punctuation"` / `"others"`。
 - run 必须连续覆盖全文，非汉字段的 `syl_start == syl_end`，汉字段长度等于音节数；这些不变量在构造时校验。
 - 变调只在汉字 run 内部生效，run 边界视为停顿（替代 1.0 的 `/0` 哨兵）。
@@ -215,7 +219,8 @@ with Converter(Config(database="mine.db")) as conv:
 - `phonology.pinyin.tone_levels(tone, onset, rhyme)` 把声调映射成每拍 H/L；
   `neutral_level(previous_tone)` 决定轻声高低（前字 3 声 → H）。
 - `phonology.notation.build_moras(onset, rhyme, tone)` 展开成拍；
-  `render_run(groups, without_accent=False)` 在一个句切内合成记号。
+  `render_run(groups, without_accent=False, terminal=True)` 在一个句切内合成记号；
+  句末 H 后只有两拍的低音段省略末拍 `/`（`H'L/L` → `H'LL`），`terminal=False` 时保留。
 - `fill_csv(path=None)` / `fill_xlsx(path=None)` 写默认音节表（415 行，含短读列）；后缀不对会自动修正。
 - `tools.build_db`：`python -m yukkurimandarin.tools.build_db [output] [--overwrite]`，生成 415 条记录；拒绝内置路径，失败返回码 1。
 
@@ -239,6 +244,10 @@ with Converter(Config(database="mine.db")) as conv:
 - 命名：`tests/test_<模块名>.py`，与源码模块对应；大量使用 `@pytest.mark.parametrize` 做表驱动测试。
 - 文件系统：使用 `tmp_path`，不要写仓库内文件；不要引入 session 级 fixture。
 - 内置库：测试默认转换会读内置库；不要尝试写它。需要可写库时用 `PinyinRepository.create(tmp_path / "x.db", ...)`。
+- 数据解耦：端到端固定用例使用 `tests/conftest.py` 的 `mock_config`（固定测试音节表），
+  记号层用例使用 `tests/test_render.py` 里的 `_TEST_READINGS`；只有数据不变量测试
+  （表完整性、短读必须一拍、遍历 `READINGS` 的 round-trip）直接读 `READINGS` / `SHORT`。
+  调整 `readings.py` 或内置库时，不应需要修改这些固定端到端用例。
 - 可选依赖：用 `pytest.importorskip("jieba")` / `pytest.importorskip("openpyxl")`，不要用模块级 `_HAS_*` 标志。
 - `tests/test.py`、`tests/modify_pydb.py` 是手动脚本，不会被 pytest 收集。
 - 修改数字读法、变调或数据库行为时，务必补对应的参数化用例。
@@ -293,5 +302,8 @@ CD 会把 **PR 的 head 分支名原样**当作 release 标题和 tag：`tag_nam
 - 汉字识别范围是基本区 `U+4E00–U+9FFF`，扩展 A 区暂不识别。
 - H/L 只有两档，上声 214 的尾升、儿化等暂未建模。
 - 数据库里的声/韵/短读只支持平假名；AquesTalk 的音声记号不接受片假名。
-- pypinyin 不把「爸爸/妈妈/哥哥」等重叠亲属词的第二字标为轻声（返回原调），因此这些词不会走短读；需要修正时得在 `fill_pinyin` 加词表。
+- pypinyin 的轻声词库覆盖不全（有的词无词组条目，有的条目标全调）。`pipeline/neutral.py`
+  的 `NEUTRAL_WORDS` 以必读表 548 条版中的 256 条可判定词做覆盖，`FULL_TONE_ZI_WORDS`
+  纠正常见实义“子”；未收录的词、以及默认按全调处理的语境依赖词（东西/地方/故事/精神等）
+  仍可能读全调。
 - `base_tone` 记录的是 pypinyin 给出的声调（「一」「不」已带变调），不是严格的词本调；当前只用于轻声定性（只看 3 声）。
