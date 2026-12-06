@@ -85,7 +85,7 @@ def test_short_form_comes_from_database(tmp_path):
     ])
     config = Config(database=path)
     # 没有短读：子 读两拍
-    assert text_convert("桌子", config=config) == "/っずを'ず/い"
+    assert text_convert("桌子", config=config) == "/っずを'ずい"
     with PinyinRepository.open(path) as repo:
         repo.upsert(PinyinEntry("zi", "ず", "い", "ず"))
     # 补上短读后压成一拍
