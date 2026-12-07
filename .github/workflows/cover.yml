@@ -1,0 +1,67 @@
+# 按节日把 README 封面切换成对应的季节变体。
+#
+# 规则见 tools/seasonal_cover.py：
+#   变体 1   农历腊月廿三 ~ 正月十五（小年 ~ 元宵）
+#   变体 2   农历八月初一 ~ 八月十八
+#   变体 3   公历 10 月 15 日 ~ 11 月 15 日
+#   变体 4   公历 12 月 1 日 ~ 12 月 31 日
+#   其余日期  恢复默认封面 YM-new-main.png
+#
+# README 引用的是 docs/Asset/cover/YM-new-current.png，本工作流只覆盖写入
+# 这一个文件，默认封面与 4 个变体本身不会被改动。内容一致时不提交，
+# 因此重复运行是幂等的。
+#
+# 每天 00:05（UTC+8）检查一次。需要立刻验证某一天的效果时，可在 Actions
+# 页面手动触发并填入日期。
+#
+# 注意：本工作流直接向 main 推送提交。若 main 开启了分支保护，请把
+# github-actions[bot] 加入允许推送的白名单，或把最后一步改成交 PR。
+
+name: Seasonal Cover
+
+on:
+  schedule:
+    # GitHub 的 cron 使用 UTC：16:05 UTC = 次日 00:05（UTC+8）
+    - cron: '5 16 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '按指定日期计算（YYYY-MM-DD），留空表示今天'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: seasonal-cover
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: 计算今天应显示的封面
+        id: cover
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+        run: |
+          if [ -n "$INPUT_DATE" ]; then
+            python3 tools/seasonal_cover.py --date "$INPUT_DATE" --apply --github-output
+          else
+            python3 tools/seasonal_cover.py --apply --github-output
+          fi
+
+      - name: 提交封面变化
+        if: steps.cover.outputs.changed == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/Asset/cover/YM-new-current.png
+          git commit -m "chore(cover): 切换封面为${{ steps.cover.outputs.label }}"
+          git push

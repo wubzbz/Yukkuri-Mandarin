@@ -6,7 +6,7 @@
 [![Checked with pyright](https://microsoft.github.io/pyright/img/pyright_badge.svg)](https://microsoft.github.io/pyright/)
 ![OS Independent](https://img.shields.io/badge/OS-independent-green.svg)
 
-<img width="1280" height="640" alt="欢迎来到油库里普通话！" src="https://github.com/user-attachments/assets/836f84ec-d0ba-4373-93e1-1318e44273dd" />
+<img width="1280" height="640" alt="欢迎来到油库里普通话！" src="https://github.com/wubzbz/Yukkuri-Mandarin/blob/main/docs/Asset/cover/YM-new-current.png" />
 
 ---
 
