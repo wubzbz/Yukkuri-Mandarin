@@ -154,6 +154,5 @@ A: 請在[issue](https://github.com/wubzbz/Yukkuri-Mandarin/issues)區塊提出�
 
 ## 附註
 
-- 作者在製作題圖時使用了人工智慧輔助。
 - 題圖中的人物「霧雨魔理沙」形象的原作者為：©上海アリス幻樂団。
 - [`yukkurimandarin`](https://pypi.org/project/yukkuri-mandarin/) is distributed under the terms of the [MIT](https://spdx.org/licenses/MIT.html) license.
